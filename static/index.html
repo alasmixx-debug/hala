@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>هلا | Hala</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #fbf7f1; margin: 0; color: #1d1b18; }
+    header { background: #fff; padding: 16px; border-bottom: 1px solid #eee; }
+    header h1 { margin: 0; font-size: 24px; }
+    header h1 span { color: #c8102e; }
+    main { max-width: 600px; margin: 0 auto; padding: 16px; }
+    .item { background: #fff; border: 1px solid #eee; border-radius: 14px; padding: 14px;
+            margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    .name { font-weight: bold; }
+    .en { color: #777; font-size: 14px; }
+    .price { margin-top: 4px; }
+    button { background: #c8102e; color: #fff; border: 0; border-radius: 10px;
+             padding: 10px 16px; font-size: 16px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header><h1>هلا<span>.</span></h1></header>
+
+  <main>
+    <h2>شنو تحب تطلب اليوم؟</h2>
+    <div id="menu">...جاري التحميل</div>
+  </main>
+
+  <script>
+    async function loadMenu() {
+      const response = await fetch("/menu");      // ask YOUR backend for the menu
+      const items = await response.json();        // turn the answer into a JS list
+
+      const box = document.getElementById("menu");
+      box.innerHTML = "";                         // remove "loading..."
+
+      for (const item of items) {
+        box.innerHTML += `
+          <div class="item">
+            <div>
+              <div class="name">${item.name_ar}</div>
+              <div class="en">${item.name_en}</div>
+              <div class="price">${item.price.toFixed(3)} د.ب</div>
+            </div>
+            <button>أضف</button>
+          </div>`;
+      }
+    }
+    loadMenu();
+  </script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from database import create_tables, get_connection
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 app = FastAPI()
 create_tables()
@@ -62,7 +64,7 @@ def load_order(order_id: int):
 
 @app.get("/")
 def home():
-    return {"message": "هلا! Hala is running"}
+    return FileResponse("static/index.html")
 
 
 @app.get("/menu")
