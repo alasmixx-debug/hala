@@ -126,3 +126,14 @@ def update_status(order_id: int, body: StatusUpdate):
     if cur.rowcount == 0:                                # nothing changed, so no such order
         raise HTTPException(status_code=404, detail="Order not found")
     return load_order(order_id)
+@app.get("/orders")
+def list_orders():
+    """All orders, newest first. Used by the restaurant dashboard."""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT id FROM orders ORDER BY id DESC LIMIT 50").fetchall()
+    return [load_order(row["id"]) for row in rows]
+
+
+@app.get("/dashboard")
+def dashboard_page():
+    return FileResponse("static/dashboard.html")

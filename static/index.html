@@ -9,33 +9,88 @@
     header { background: #fff; padding: 16px; border-bottom: 1px solid #eee; }
     header h1 { margin: 0; font-size: 24px; }
     header h1 span { color: #c8102e; }
-    main { max-width: 600px; margin: 0 auto; padding: 16px; }
+    main { max-width: 600px; margin: 0 auto; padding: 16px 16px 100px; }
     .item { background: #fff; border: 1px solid #eee; border-radius: 14px; padding: 14px;
             margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
     .name { font-weight: bold; }
     .en { color: #777; font-size: 14px; }
     .price { margin-top: 4px; }
     button { background: #c8102e; color: #fff; border: 0; border-radius: 10px;
-             padding: 10px 16px; font-size: 16px; font-weight: bold; }
+             padding: 10px 16px; font-size: 16px; font-weight: bold; cursor: pointer; }
+
+    /* cart bar at the bottom */
+    #cartBar { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px; display: none; }
+    #cartBar button { width: 100%; max-width: 600px; margin: 0 auto; display: flex;
+                      justify-content: space-between; background: #1d1b18; padding: 14px 18px; }
+
+    /* checkout panel */
+    #checkout { display: none; background: #fff; border-radius: 14px; padding: 16px; border: 1px solid #eee; }
+    .line { display: flex; justify-content: space-between; align-items: center;
+            padding: 8px 0; border-bottom: 1px solid #eee; }
+    .qty button { background: #eee; color: #000; padding: 4px 12px; }
+    label { display: block; margin: 12px 0 4px; color: #555; font-size: 14px; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: 10px; font-size: 16px;
+                      border: 1px solid #ddd; border-radius: 10px; }
+    #placeBtn { width: 100%; margin-top: 16px; padding: 14px; }
+    #error { color: #c8102e; margin-top: 8px; }
+    #done { display: none; text-align: center; background: #fff; padding: 30px; border-radius: 14px; }
   </style>
 </head>
 <body>
   <header><h1>هلا<span>.</span></h1></header>
 
   <main>
-    <h2>شنو تحب تطلب اليوم؟</h2>
-    <div id="menu">...جاري التحميل</div>
+    <!-- 1. Menu -->
+    <section id="menuSection">
+      <h2>شنو تحب تطلب اليوم؟</h2>
+      <div id="menu">...جاري التحميل</div>
+    </section>
+
+    <!-- 2. Checkout -->
+    <section id="checkout">
+      <h2>سلتك</h2>
+      <div id="lines"></div>
+      <p><b>المجموع: <span id="total"></span> د.ب</b></p>
+
+      <label>الاسم</label>
+      <input id="name">
+      <label>رقم الهاتف</label>
+      <input id="phone" inputmode="tel">
+      <label>العنوان (مجمع، طريق، مبنى)</label>
+      <textarea id="address"></textarea>
+      <p>💵 الدفع نقداً عند الاستلام</p>
+
+      <button id="placeBtn" onclick="placeOrder()">أكد الطلب</button>
+      <button onclick="showMenu()" style="background:#eee;color:#000;width:100%;margin-top:8px">رجوع للمنيو</button>
+      <div id="error"></div>
+    </section>
+
+    <!-- 3. Done -->
+    <section id="done">
+      <h2>✅ استلمنا طلبك!</h2>
+      <p>رقم الطلب: <b id="orderId"></b></p>
+      <p>المجموع: <b id="doneTotal"></b> د.ب</p>
+    </section>
   </main>
 
+  <div id="cartBar">
+    <button onclick="showCheckout()">
+      <span>السلة (<span id="count">0</span>)</span>
+      <span><span id="barTotal">0.000</span> د.ب</span>
+    </button>
+  </div>
+
   <script>
+    let MENU = [];   // filled from the backend
+    let cart = [];   // list of {item_id, qty}
+
+    // ---------- Menu ----------
     async function loadMenu() {
-      const response = await fetch("/menu");      // ask YOUR backend for the menu
-      const items = await response.json();        // turn the answer into a JS list
-
+      const response = await fetch("/menu");
+      MENU = await response.json();
       const box = document.getElementById("menu");
-      box.innerHTML = "";                         // remove "loading..."
-
-      for (const item of items) {
+      box.innerHTML = "";
+      for (const item of MENU) {
         box.innerHTML += `
           <div class="item">
             <div>
@@ -43,10 +98,103 @@
               <div class="en">${item.name_en}</div>
               <div class="price">${item.price.toFixed(3)} د.ب</div>
             </div>
-            <button>أضف</button>
+            <button onclick="addToCart(${item.id})">أضف</button>
           </div>`;
       }
     }
+
+    // ---------- Cart ----------
+    function addToCart(itemId) {
+      const line = cart.find(l => l.item_id === itemId);
+      if (line) line.qty += 1;               // already in cart → add one more
+      else cart.push({ item_id: itemId, qty: 1 });
+      updateCart();
+    }
+
+    function changeQty(itemId, change) {
+      const line = cart.find(l => l.item_id === itemId);
+      line.qty += change;
+      if (line.qty <= 0) cart = cart.filter(l => l.item_id !== itemId);   // remove at 0
+      updateCart();
+      if (cart.length === 0) showMenu();
+    }
+
+    function cartTotal() {
+      let total = 0;
+      for (const line of cart) {
+        const item = MENU.find(m => m.id === line.item_id);
+        total += item.price * line.qty;
+      }
+      return total;
+    }
+
+    function updateCart() {
+      const count = cart.reduce((n, l) => n + l.qty, 0);
+      document.getElementById("count").textContent = count;
+      document.getElementById("barTotal").textContent = cartTotal().toFixed(3);
+      document.getElementById("total").textContent = cartTotal().toFixed(3);
+      document.getElementById("cartBar").style.display = count > 0 ? "block" : "none";
+
+      const lines = document.getElementById("lines");
+      lines.innerHTML = "";
+      for (const line of cart) {
+        const item = MENU.find(m => m.id === line.item_id);
+        lines.innerHTML += `
+          <div class="line">
+            <span>${item.name_ar}</span>
+            <span class="qty">
+              <button onclick="changeQty(${item.id}, -1)">−</button>
+              ${line.qty}
+              <button onclick="changeQty(${item.id}, 1)">+</button>
+            </span>
+          </div>`;
+      }
+    }
+
+    // ---------- Switching screens ----------
+    function showCheckout() {
+      document.getElementById("menuSection").style.display = "none";
+      document.getElementById("checkout").style.display = "block";
+      document.getElementById("cartBar").style.display = "none";
+    }
+
+    function showMenu() {
+      document.getElementById("checkout").style.display = "none";
+      document.getElementById("menuSection").style.display = "block";
+      updateCart();
+    }
+
+    // ---------- Send the order to the backend ----------
+    async function placeOrder() {
+      const errorBox = document.getElementById("error");
+      errorBox.textContent = "";
+
+      const order = {
+        customer_name: document.getElementById("name").value,
+        phone: document.getElementById("phone").value,
+        address: document.getElementById("address").value,
+        items: cart,
+      };
+
+      const response = await fetch("/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(order),
+      });
+
+      if (!response.ok) {                       // 400 or 422 from your validation
+        errorBox.textContent = "تأكد من الاسم ورقم الهاتف (8 أرقام) والعنوان";
+        return;
+      }
+
+      const saved = await response.json();      // the order the database saved
+      document.getElementById("checkout").style.display = "none";
+      document.getElementById("done").style.display = "block";
+      document.getElementById("orderId").textContent = "#" + saved.id;
+      document.getElementById("doneTotal").textContent = saved.total.toFixed(3);
+      cart = [];
+    }
+
     loadMenu();
   </script>
 </body>

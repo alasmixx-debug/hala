@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hala | Restaurant</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #fbf7f1; margin: 0; color: #1d1b18; }
+    header { background: #1d1b18; color: #fff; padding: 16px; display: flex; justify-content: space-between; }
+    header h1 { margin: 0; font-size: 22px; }
+    main { padding: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+    .card { background: #fff; border: 1px solid #eee; border-radius: 14px; padding: 14px; }
+    .card.received { border: 2px solid #c8102e; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #eee; }
+    .received .badge { background: #c8102e; color: #fff; }
+    ul { padding-left: 18px; }
+    .muted { color: #777; font-size: 14px; }
+    button { width: 100%; margin-top: 10px; padding: 10px; border: 0; border-radius: 10px;
+             background: #1d1b18; color: #fff; font-weight: bold; font-size: 15px; cursor: pointer; }
+    .empty { text-align: center; color: #777; padding: 40px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Hala · Restaurant dashboard</h1>
+    <span id="clock"></span>
+  </header>
+  <main>
+    <div id="orders" class="grid"></div>
+  </main>
+
+  <script>
+    // what comes after each status, and the button text for it
+    const NEXT = {
+      received: ["preparing", "Start preparing"],
+      preparing: ["out_for_delivery", "Send for delivery"],
+      out_for_delivery: ["delivered", "Mark delivered"],
+    };
+
+    async function loadOrders() {
+      const response = await fetch("/orders");
+      const orders = await response.json();
+      const box = document.getElementById("orders");
+
+      // hide finished orders, keep only the ones the kitchen is working on
+      const active = orders.filter(o => o.status !== "delivered" && o.status !== "cancelled");
+
+      if (active.length === 0) {
+        box.innerHTML = '<p class="empty">No active orders. New orders appear here automatically.</p>';
+        return;
+      }
+
+      box.innerHTML = "";
+      for (const o of active) {
+        const items = o.items.map(i => `<li>${i.qty} × ${i.name_en} (${i.name_ar})</li>`).join("");
+        const next = NEXT[o.status];
+        box.innerHTML += `
+          <div class="card ${o.status}">
+            <div class="top">
+              <h3>#${o.id}</h3>
+              <span class="badge">${o.status.replaceAll("_", " ")}</span>
+            </div>
+            <ul>${items}</ul>
+            <div><b>${o.total.toFixed(3)} BHD</b> · cash</div>
+            <div class="muted">${o.customer_name} · ${o.phone}</div>
+            <div class="muted">${o.address}</div>
+            ${next ? `<button onclick="setStatus(${o.id}, '${next[0]}')">${next[1]}</button>` : ""}
+          </div>`;
+      }
+    }
+
+    async function setStatus(orderId, status) {
+      await fetch(`/orders/${orderId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: status }),
+      });
+      loadOrders();   // refresh right away after the change
+    }
+
+    loadOrders();
+    setInterval(loadOrders, 3000);   // check for new orders every 3 seconds
+    setInterval(() => { document.getElementById("clock").textContent = new Date().toLocaleTimeString(); }, 1000);
+  </script>
+</body>
+</html>
