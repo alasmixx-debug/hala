@@ -70,6 +70,7 @@
       <h2>✅ استلمنا طلبك!</h2>
       <p>رقم الطلب: <b id="orderId"></b></p>
       <p>المجموع: <b id="doneTotal"></b> د.ب</p>
+      <p>حالة الطلب: <b id="statusText">...</b></p>
     </section>
   </main>
 
@@ -83,6 +84,25 @@
   <script>
     let MENU = [];   // filled from the backend
     let cart = [];   // list of {item_id, qty}
+    // ---------- Live tracking ----------
+    const STATUS_AR = {
+      received: "استلمنا طلبك ✅",
+      preparing: "قاعدين نجهزه 👨‍🍳",
+      out_for_delivery: "الطلب في الطريق 🛵",
+      delivered: "تم التوصيل، بالعافية! 😋",
+      cancelled: "تم إلغاء الطلب",
+    };
+
+    async function trackOrder(orderId) {
+      const response = await fetch(`/orders/${orderId}`);
+      const o = await response.json();
+      document.getElementById("statusText").textContent = STATUS_AR[o.status];
+
+      // keep checking every 3 seconds until the order is finished
+      if (o.status !== "delivered" && o.status !== "cancelled") {
+        setTimeout(() => trackOrder(orderId), 3000);
+      }
+    }
 
     // ---------- Menu ----------
     async function loadMenu() {
