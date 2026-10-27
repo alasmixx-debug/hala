@@ -93,15 +93,19 @@
       cancelled: "تم إلغاء الطلب",
     };
 
-    async function trackOrder(orderId) {
-      const response = await fetch(`/orders/${orderId}`);
-      const o = await response.json();
-      document.getElementById("statusText").textContent = STATUS_AR[o.status];
+       async function trackOrder(orderId) {
+      try {
+        const response = await fetch(`/orders/${orderId}`);
+        const o = await response.json();
+        document.getElementById("statusText").textContent = STATUS_AR[o.status];
 
-      // keep checking every 3 seconds until the order is finished
-      if (o.status !== "delivered" && o.status !== "cancelled") {
-        setTimeout(() => trackOrder(orderId), 3000);
+        // finished? then stop checking
+        if (o.status === "delivered" || o.status === "cancelled") return;
+      } catch (error) {
+        // server not reachable right now: don't give up, just try again
+        document.getElementById("statusText").textContent = "...جاري التحديث";
       }
+      setTimeout(() => trackOrder(orderId), 3000);
     }
 
     // ---------- Menu ----------
@@ -213,6 +217,7 @@
       document.getElementById("orderId").textContent = "#" + saved.id;
       document.getElementById("doneTotal").textContent = saved.total.toFixed(3);
       cart = [];
+      trackOrder(saved.id);
     }
 
     loadMenu();
