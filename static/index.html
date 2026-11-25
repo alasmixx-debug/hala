@@ -269,8 +269,44 @@
       rec.start();
     }
 
-    function handleVoiceText(text) {
-      console.log("Customer said:", text);   // Step 16 will turn this into cart items
+            async function handleVoiceText(text) {
+      const heard = document.getElementById("heard");
+      heard.textContent = "«" + text + "» ...جاري الفهم";
+
+      try {
+        const response = await fetch("/voice/understand", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text }),
+        });
+        if (!response.ok) throw new Error("server error");
+        const result = await response.json();
+
+        for (const line of result.items) {
+          for (let i = 0; i < line.qty; i++) addToCart(line.item_id);
+        }
+        heard.textContent = result.reply || "ما فهمت، عيد مرة ثانية؟";
+      } catch (error) {
+        heard.textContent = "صار خطأ، جرب مرة ثانية أو اطلب من المنيو";
+      }
+    }
+
+      try {
+        const response = await fetch("/voice/understand", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text }),
+        });
+        if (!response.ok) throw new Error("AI error");
+        const result = await response.json();
+
+        for (const line of result.items) {
+          for (let i = 0; i < line.qty; i++) addToCart(line.item_id);
+        }
+        heard.textContent = result.reply || "ما فهمت، عيد مرة ثانية؟";
+      } catch (error) {
+        heard.textContent = "صار خطأ، جرب مرة ثانية أو اطلب من المنيو";
+      }
     }
 
     loadMenu();

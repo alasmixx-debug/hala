@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field
 from database import create_tables, get_connection
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-
+from ai import understand_order
+from matcher import match_order
 app = FastAPI()
 create_tables()
 
@@ -18,6 +19,8 @@ STATUSES = ["received", "preparing", "out_for_delivery", "delivered", "cancelled
 
 
 # ---------- Data shapes (what the API accepts) ----------
+class VoiceText(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
 
 class OrderItem(BaseModel):
     item_id: int
@@ -137,3 +140,32 @@ def list_orders():
 @app.get("/dashboard")
 def dashboard_page():
     return FileResponse("static/dashboard.html")
+@app.post("/voice/understand")
+def voice_understand(body: VoiceText):
+    source = "ai"
+    try:
+        result = understand_order(body.text, MENU)
+    except Exception as e:
+        print("AI unavailable, using simple matching:", e)
+        result = match_order(body.text, MENU)
+        source = "keywords"
+
+    # Never trust the answer blindly: keep only real menu items with sensible quantities
+    items = []
+    for line in result.get("items", []):
+        item = find_item(int(line.get("item_id", 0)))
+        qty = int(line.get("qty", 1))
+        if item is not None and 1 <= qty <= 20:
+            items.append({"item_id": item["id"], "qty": qty})
+
+    return {"heard": body.text, "items": items, "reply": result.get("reply", ""), "source": source}
+
+    # Never trust the AI blindly: keep only real menu items with sensible quantities
+    items = []
+    for line in result.get("items", []):
+        item = find_item(int(line.get("item_id", 0)))
+        qty = int(line.get("qty", 1))
+        if item is not None and 1 <= qty <= 20:
+            items.append({"item_id": item["id"], "qty": qty})
+
+    return {"heard": body.text, "items": items, "reply": result.get("reply", "")}
