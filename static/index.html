@@ -19,9 +19,14 @@
              padding: 10px 16px; font-size: 16px; font-weight: bold; cursor: pointer; }
 
     /* voice */
-    #micBtn { width: 100%; background: #1d1b18; padding: 16px; font-size: 18px; margin-bottom: 8px; }
+    #voiceSelect { width: 100%; padding: 10px; font-size: 16px; border-radius: 10px;
+                   margin-bottom: 8px; border: 1px solid #ddd; background: #fff; }
+    #driveBtn { width: 100%; background: #c8102e; padding: 18px; font-size: 20px; margin-bottom: 8px; }
+    #driveBtn.on { background: #1f7a4d; }
+    #micBtn { width: 100%; background: #1d1b18; padding: 12px; font-size: 16px; margin-bottom: 8px; }
     #micBtn.listening { background: #c8102e; }
     #heard { color: #555; min-height: 1.4em; text-align: center; font-size: 18px; }
+    #typedOrder { flex: 1; }
 
     /* cart bar at the bottom */
     #cartBar { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px; display: none; }
@@ -48,8 +53,14 @@
     <!-- 1. Menu -->
     <section id="menuSection">
       <div id="voiceBox">
-        <button id="micBtn" onclick="startListening()">🎤 اطلب بصوتك</button>
+        <select id="voiceSelect" onchange="changeVoice()"></select>
+        <button id="driveBtn" onclick="toggleConversation()">🚗 اطلب مثل الدرايف ثرو</button>
+        <button id="micBtn" onclick="startListening()">🎤 جملة وحدة بصوتك</button>
         <p id="heard"></p>
+        <div style="display:flex; gap:8px; margin-bottom:12px">
+          <input id="typedOrder" placeholder="أو اكتب طلبك هني... مثلاً: أبي جبس وبيبسي">
+          <button onclick="handleVoiceText(document.getElementById('typedOrder').value)">أرسل</button>
+        </div>
       </div>
       <h2>شنو تحب تطلب اليوم؟</h2>
       <div id="menu">...جاري التحميل</div>
@@ -108,11 +119,8 @@
         const response = await fetch(`/orders/${orderId}`);
         const o = await response.json();
         document.getElementById("statusText").textContent = STATUS_AR[o.status];
-
-        // finished? then stop checking
         if (o.status === "delivered" || o.status === "cancelled") return;
       } catch (error) {
-        // server not reachable right now: don't give up, just try again
         document.getElementById("statusText").textContent = "...جاري التحديث";
       }
       setTimeout(() => trackOrder(orderId), 3000);
@@ -140,7 +148,7 @@
     // ---------- Cart ----------
     function addToCart(itemId) {
       const line = cart.find(l => l.item_id === itemId);
-      if (line) line.qty += 1;               // already in cart → add one more
+      if (line) line.qty += 1;
       else cart.push({ item_id: itemId, qty: 1 });
       updateCart();
     }
@@ -148,7 +156,7 @@
     function changeQty(itemId, change) {
       const line = cart.find(l => l.item_id === itemId);
       line.qty += change;
-      if (line.qty <= 0) cart = cart.filter(l => l.item_id !== itemId);   // remove at 0
+      if (line.qty <= 0) cart = cart.filter(l => l.item_id !== itemId);
       updateCart();
       if (cart.length === 0) showMenu();
     }
@@ -216,18 +224,72 @@
         body: JSON.stringify(order),
       });
 
-      if (!response.ok) {                       // 400 or 422 from your validation
+      if (!response.ok) {
         errorBox.textContent = "تأكد من الاسم ورقم الهاتف (8 أرقام) والعنوان";
         return;
       }
 
-      const saved = await response.json();      // the order the database saved
+      const saved = await response.json();
       document.getElementById("checkout").style.display = "none";
       document.getElementById("done").style.display = "block";
       document.getElementById("orderId").textContent = "#" + saved.id;
       document.getElementById("doneTotal").textContent = saved.total.toFixed(3);
       cart = [];
       trackOrder(saved.id);
+    }
+
+    // ---------- Voice: choosing Hala's voice ----------
+    const VOICE_CHOICES = [
+      { label: "🇧🇭 ليلى (صوت بحريني)", lang: "ar-BH", name: /Laila|ليلى/ },
+      { label: "🇧🇭 علي (صوت بحريني)",  lang: "ar-BH", name: /Ali|علي/ },
+    ];
+    let halaVoice = null;
+
+    function loadVoices() {
+      const voices = speechSynthesis.getVoices();
+      const select = document.getElementById("voiceSelect");
+      select.innerHTML = "";
+      VOICE_CHOICES.forEach((choice, i) => {
+        choice.voice = voices.find(v => v.lang === choice.lang && choice.name.test(v.name));
+        if (choice.voice) select.innerHTML += `<option value="${i}">${choice.label}</option>`;
+      });
+      if (!select.options.length) {           // Bahraini voices not found → any Arabic voice
+        halaVoice = voices.find(v => v.lang.startsWith("ar")) || null;
+        select.style.display = "none";
+        return;
+      }
+      select.style.display = "block";
+      let saved = null;
+      try { saved = localStorage.getItem("hala-voice"); } catch {}
+      if (saved !== null && select.querySelector(`option[value="${saved}"]`)) select.value = saved;
+      halaVoice = VOICE_CHOICES[select.value].voice;
+    }
+
+    function changeVoice() {
+      const select = document.getElementById("voiceSelect");
+      halaVoice = VOICE_CHOICES[select.value].voice;
+      try { localStorage.setItem("hala-voice", select.value); } catch {}   // remember the choice
+      speak("هلا والله! أنا هلا، شنو تحب تطلب؟");                           // preview the voice
+    }
+
+    if (window.speechSynthesis) {
+      loadVoices();
+      speechSynthesis.onvoiceschanged = loadVoices;   // voices load a moment after the page
+    }
+
+    // ---------- Voice: speaking ----------
+    // Hala says something. When she finishes, "then" runs (e.g. start listening again).
+    function speak(text, then) {
+      document.getElementById("heard").textContent = text;
+      if (!window.speechSynthesis) { if (then) then(); return; }
+      const clean = text.replace(/[^\p{L}\p{N}\s!؟?،.]/gu, "");   // remove emojis
+      const say = new SpeechSynthesisUtterance(clean);
+      if (halaVoice) { say.voice = halaVoice; say.lang = halaVoice.lang; }
+      else say.lang = "ar-BH";
+      say.rate = 0.95;
+      say.onend = () => { if (then) then(); };
+      speechSynthesis.cancel();
+      speechSynthesis.speak(say);
     }
 
     // ---------- Voice: hearing ----------
@@ -242,8 +304,8 @@
       }
 
       const rec = new SpeechRecognition();
-      rec.lang = "ar-BH";           // Bahraini Arabic
-      rec.interimResults = true;    // show words while the customer is still talking
+      rec.lang = "ar-BH";
+      rec.interimResults = true;
 
       btn.classList.add("listening");
       btn.textContent = "🔴 أسمعك... تكلم";
@@ -252,27 +314,154 @@
         let text = "";
         for (const result of event.results) text += result[0].transcript;
         heard.textContent = "«" + text + "»";
-
         const last = event.results[event.results.length - 1];
-        if (last.isFinal) handleVoiceText(text);   // customer finished the sentence
+        if (last.isFinal) handleVoiceText(text);
       };
 
       rec.onerror = (event) => {
-        heard.textContent = "ما قدرت أسمعك (" + event.error + ")";
+        if (convo) {
+          stopConversation();
+          heard.textContent = "ما سمعتك زين (" + event.error + ")، اضغط الزر وجرب مرة ثانية";
+        } else {
+          heard.textContent = "ما قدرت أسمعك (" + event.error + ")";
+        }
       };
 
       rec.onend = () => {
         btn.classList.remove("listening");
-        btn.textContent = "🎤 اطلب بصوتك";
+        btn.textContent = "🎤 جملة وحدة بصوتك";
       };
 
       rec.start();
     }
 
-            async function handleVoiceText(text) {
+    // ---------- Hala's personality: Bahraini phrases ----------
+    const pick = list => list[Math.floor(Math.random() * list.length)];   // random phrase
+
+    const SAY = {
+      greet:   ["هلا والله! شنو تبي تطلب اليوم؟", "حياك الله! شنو بخاطرك؟",
+                "مرحبا الساع! تفضل، شنو تبي؟", "هلا هلا! شنو أجيب لك؟"],
+      added:   ["أبشر، ", "تم، ", "من عيوني، ", "حاضر، ", "زين، "],
+      more:    ["تبي شي ثاني؟", "شي ثاني؟", "تآمر على شي ثاني؟", "ودك بشي ثاني؟"],
+      notUnderstood: ["سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟", "عفواً، شنو قلت؟"],
+      empty:   ["السلة فاضية للحين، شنو تبي تطلب؟", "للحين ما طلبت شي، شنو بخاطرك؟"],
+      confirm: ["أأكد لك الطلب؟", "أثبت الطلب؟", "نمشي عليه؟"],
+      change:  ["أوكي، شنو تبي تضيف؟", "ولا يهمك، شنو تبي بعد؟"],
+      bye:     ["تمام! اكتب اسمك ورقمك وعنوانك واضغط أكد الطلب. بالعافية مقدماً!",
+                "حلو! بس عبي بياناتك تحت واضغط أكد. نورتنا!"],
+      error:   ["صار عندي خلل بسيط، جرب مرة ثانية"],
+    };
+
+    const NUM_AR = { 1: "واحد", 2: "ثنين", 3: "ثلاث", 4: "أربع", 5: "خمس",
+                     6: "ست", 7: "سبع", 8: "ثمان", 9: "تسع", 10: "عشر" };
+
+    // [{item_id, qty}] → "ثنين همبرقه دياي و بيبسي"
+    function itemsText(lines) {
+      return lines.map(l => {
+        const item = MENU.find(m => m.id === l.item_id);
+        return (l.qty > 1 ? (NUM_AR[l.qty] || l.qty) + " " : "") + item.name_ar;
+      }).join(" و ");
+    }
+
+    // 1.900 → "1 دينار و 900 فلس", 0.500 → "500 فلس", 4.000 → "4 دينار"
+    function moneyText(total) {
+      const dinars = Math.floor(total + 0.0001);
+      const fils = Math.round((total - dinars) * 1000);
+      if (dinars === 0) return fils + " فلس";
+      if (fils === 0) return dinars + " دينار";
+      return dinars + " دينار و " + fils + " فلس";
+    }
+
+    // ---------- Drive-thru conversation ----------
+    let convo = false;        // is the conversation running?
+    let stage = "order";      // "order" = taking items, "confirm" = waiting for yes/no
+
+    const DONE_WORDS = ["لا", "بس", "خلاص", "كذا", "يكفي", "no", "done", "nothing", "that's"];
+    const YES_WORDS  = ["اي", "إي", "ايه", "ايوه", "إيوه", "نعم", "اكيد", "أكيد", "اكد", "أكد",
+                        "تمام", "زين", "يلا", "yes", "yeah", "ok", "okay", "sure"];
+
+    // true if the sentence contains one of the words as a WHOLE word
+    function hasWord(text, list) {
+      const words = text.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/);
+      return words.some(w => list.includes(w) || (w.startsWith("و") && list.includes(w.slice(1))));
+    }
+
+    function toggleConversation() {
+      if (convo) stopConversation();
+      else startConversation();
+    }
+
+    function startConversation() {
+      convo = true;
+      stage = "order";
+      const btn = document.getElementById("driveBtn");
+      btn.classList.add("on");
+      btn.textContent = "⏹️ وقف المحادثة";
+      speak(pick(SAY.greet), startListening);
+    }
+
+    function stopConversation() {
+      convo = false;
+      speechSynthesis.cancel();
+      const btn = document.getElementById("driveBtn");
+      btn.classList.remove("on");
+      btn.textContent = "🚗 اطلب مثل الدرايف ثرو";
+    }
+
+    function readBackOrder() {
+      if (cart.length === 0) {
+        speak(pick(SAY.empty), startListening);
+        return;
+      }
+      stage = "confirm";
+      speak("طلبك " + itemsText(cart) + ". المجموع " + moneyText(cartTotal()) + ". " + pick(SAY.confirm),
+            startListening);
+    }
+
+    // ---------- Understanding what the customer said ----------
+    async function handleVoiceText(text) {
+      if (!text || !text.trim()) return;
+
+      // Conversation: waiting for yes / no on the final order
+      if (convo && stage === "confirm") {
+        if (hasWord(text, YES_WORDS)) {
+          stopConversation();
+          showCheckout();
+          speak(pick(SAY.bye));
+        } else {
+          stage = "order";
+          speak(pick(SAY.change), startListening);
+        }
+        return;
+      }
+
+      // Conversation: customer says they're finished ("لا بس" / "خلاص")
+      if (convo && hasWord(text, DONE_WORDS)) {
+        await addFromText(text);           // "لا بس جبس" → still add the fries
+        readBackOrder();
+        return;
+      }
+
+      // Normal: add what they said, then reply
+      const result = await addFromText(text);
+      let reply;
+      if (result === null) reply = pick(SAY.error);
+      else if (result.length === 0) reply = pick(SAY.notUnderstood);
+      else reply = pick(SAY.added) + itemsText(result);
+
+      if (convo) {
+        // only ask "anything else?" when something was actually added
+        speak(result && result.length ? reply + ". " + pick(SAY.more) : reply, startListening);
+      } else {
+        speak(reply);
+      }
+    }
+
+    // Sends the text to the backend, adds items to the cart.
+    // Returns the items added ([] = understood nothing, null = error)
+    async function addFromText(text) {
       const heard = document.getElementById("heard");
       heard.textContent = "«" + text + "» ...جاري الفهم";
-
       try {
         const response = await fetch("/voice/understand", {
           method: "POST",
@@ -281,13 +470,12 @@
         });
         if (!response.ok) throw new Error("server error");
         const result = await response.json();
-
         for (const line of result.items) {
           for (let i = 0; i < line.qty; i++) addToCart(line.item_id);
         }
-        heard.textContent = result.reply || "ما فهمت، عيد مرة ثانية؟";
+        return result.items;
       } catch (error) {
-        heard.textContent = "صار خطأ، جرب مرة ثانية أو اطلب من المنيو";
+        return null;
       }
     }
 
