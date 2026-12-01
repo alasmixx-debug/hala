@@ -3,11 +3,12 @@ Used as a backup when the AI is slow or unavailable."""
 import re
 
 # Words people (or the speech recognizer) use for each menu item
+# Word STEMS for each item: a stem matches any ending (ه / ا / ات) and "ال" in front
 KEYWORDS = {
-    1: ["همبرق", "همبرغ", "برجر", "برقر", "برغر", "burger"],          # Chicken Burger
-    2: ["شاورما", "شوارما", "شورما", "shawarma", "shawerma"],          # Chicken Shawarma
-    3: ["جبس", "شيبس", "بطاط", "فرايز", "chips", "fries"],             # French Fries
-    4: ["بيبسي", "ببسي", "بيبس", "pepsi", "bebsi", "beepsie", "pepsie"],  # Pepsi
+    1: ["همبرق", "همبرغ", "هامبرغ", "برجر", "برقر", "برغر", "burger", "همبرقه", "همبركاء", "همبر"],               # Chicken Burger
+    2: ["شاورم", "شوارم", "شورم", "شاورمه", "shawarm", "shawerm"],                   # Chicken Shawarma
+    3: ["جبس", "جييس", "جيبس", "شيبس", "بطاط", "فرايز", "فرايس", "chips", "fries"],    # French Fries
+    4: ["بيبس", "ببسي", "بيبسي", "pepsi", "bebsi", "beeps", "peps"],                 # Pepsi
 }
 
 NUMBERS = {"واحد": 1, "one": 1, "ثنين": 2, "اثنين": 2, "two": 2,
@@ -28,6 +29,8 @@ def match_order(text: str, menu: list) -> dict:
     pending = 1         # a number said before an item, e.g. "ثنين شاورما"
 
     for word in words:
+        if word.startswith("و") and word[1:] in NUMBERS:   # "وواحد" → "واحد"
+            word = word[1:]
         if word in NUMBERS:
             pending = NUMBERS[word]
             continue

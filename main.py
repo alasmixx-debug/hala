@@ -142,13 +142,17 @@ def dashboard_page():
     return FileResponse("static/dashboard.html")
 @app.post("/voice/understand")
 def voice_understand(body: VoiceText):
-    source = "ai"
-    try:
-        result = understand_order(body.text, MENU)
-    except Exception as e:
-        print("AI unavailable, using simple matching:", e)
-        result = match_order(body.text, MENU)
-        source = "keywords"
+    # 1) Fast path: simple keyword matching (instant, no internet needed)
+    result = match_order(body.text, MENU)
+    source = "keywords"
+
+    # 2) Only if keywords found nothing, ask the AI (slower, but smarter)
+    if not result["items"]:
+        try:
+            result = understand_order(body.text, MENU)
+            source = "ai"
+        except Exception as e:
+            print("AI unavailable:", e)
 
     # Never trust the answer blindly: keep only real menu items with sensible quantities
     items = []

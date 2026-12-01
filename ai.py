@@ -44,7 +44,7 @@ Rules:
 """
 
     # Try twice at most, then give up so the backup can answer quickly
-    for attempt in range(2):
+    for attempt in range(1):
         try:
             response = client.models.generate_content(
                 model=MODEL,
