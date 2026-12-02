@@ -4,161 +4,418 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>هلا | Hala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
   <style>
-    body { font-family: system-ui, sans-serif; background: #fbf7f1; margin: 0; color: #1d1b18; }
-    header { background: #fff; padding: 16px; border-bottom: 1px solid #eee; }
-    header h1 { margin: 0; font-size: 24px; }
-    header h1 span { color: #c8102e; }
-    main { max-width: 600px; margin: 0 auto; padding: 16px 16px 100px; }
-    .item { background: #fff; border: 1px solid #eee; border-radius: 14px; padding: 14px;
-            margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
-    .name { font-weight: bold; }
-    .en { color: #777; font-size: 14px; }
-    .price { margin-top: 4px; }
-    button { background: #c8102e; color: #fff; border: 0; border-radius: 10px;
-             padding: 10px 16px; font-size: 16px; font-weight: bold; cursor: pointer; }
+    :root {
+      --red: #c8102e; --red-dark: #9e0c24; --gold: #f4a300; --ink: #1d1b18; --muted: #77716a;
+      --bg: #f7f3ee; --card: #ffffff; --line: #ece6df; --green: #1f7a4d;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+           font-family: "Tajawal", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    button { font-family: inherit; cursor: pointer; border: 0; }
+    .app { max-width: 560px; margin: 0 auto; min-height: 100vh; padding-bottom: 120px; }
+    .hidden { display: none !important; }
 
-    /* voice */
-    #voiceSelect { width: 100%; padding: 10px; font-size: 16px; border-radius: 10px;
-                   margin-bottom: 8px; border: 1px solid #ddd; background: #fff; }
-    #driveBtn { width: 100%; background: #c8102e; padding: 18px; font-size: 20px; margin-bottom: 8px; }
-    #driveBtn.on { background: #1f7a4d; }
-    #micBtn { width: 100%; background: #1d1b18; padding: 12px; font-size: 16px; margin-bottom: 8px; }
-    #micBtn.listening { background: #c8102e; }
-    #heard { color: #555; min-height: 1.4em; text-align: center; font-size: 18px; }
-    #typedOrder { flex: 1; }
+    /* ---------- Header ---------- */
+    header { position: sticky; top: 0; z-index: 20; background: var(--red); color: #fff;
+             padding: 14px 16px 12px; border-radius: 0 0 22px 22px; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 30px; font-weight: 800; letter-spacing: -1px; }
+    .logo span { color: var(--gold); }
+    .deliver { background: rgba(255,255,255,.16); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+    .back { background: rgba(255,255,255,.16); color: #fff; width: 38px; height: 38px;
+            border-radius: 50%; font-size: 20px; }
+    .title { font-size: 20px; font-weight: 700; }
 
-    /* cart bar at the bottom */
-    #cartBar { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px; display: none; }
-    #cartBar button { width: 100%; max-width: 600px; margin: 0 auto; display: flex;
-                      justify-content: space-between; background: #1d1b18; padding: 14px 18px; }
+    /* ---------- Home ---------- */
+    .hero { margin: 16px; border-radius: 22px; padding: 18px; color: #fff; position: relative; overflow: hidden;
+            background: linear-gradient(135deg, var(--ink) 0%, #3a2a22 100%); }
+    .hero h2 { margin: 0 0 6px; font-size: 22px; }
+    .hero p { margin: 0 0 14px; opacity: .85; font-size: 14px; line-height: 1.6; max-width: 70%; }
+    .hero button { background: var(--gold); color: var(--ink); font-weight: 800; padding: 10px 16px;
+                   border-radius: 999px; font-size: 15px; }
+    .hero .big { position: absolute; left: 12px; bottom: -10px; font-size: 96px; transform: rotate(-12deg); }
 
-    /* checkout panel */
-    #checkout { display: none; background: #fff; border-radius: 14px; padding: 16px; border: 1px solid #eee; }
-    .line { display: flex; justify-content: space-between; align-items: center;
-            padding: 8px 0; border-bottom: 1px solid #eee; }
-    .qty button { background: #eee; color: #000; padding: 4px 12px; }
-    label { display: block; margin: 12px 0 4px; color: #555; font-size: 14px; }
-    input, textarea { width: 100%; box-sizing: border-box; padding: 10px; font-size: 16px;
-                      border: 1px solid #ddd; border-radius: 10px; }
-    #placeBtn { width: 100%; margin-top: 16px; padding: 14px; }
-    #error { color: #c8102e; margin-top: 8px; }
-    #done { display: none; text-align: center; background: #fff; padding: 30px; border-radius: 14px; }
+    .cats { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 12px; scrollbar-width: none; }
+    .cats::-webkit-scrollbar { display: none; }
+    .cat { flex: none; background: var(--card); border: 1px solid var(--line); color: var(--ink);
+           padding: 9px 16px; border-radius: 999px; font-size: 15px; font-weight: 500; }
+    .cat.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+    .section { padding: 0 16px; font-size: 18px; font-weight: 800; margin: 6px 0 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px; }
+    @media (min-width: 520px) { .grid { grid-template-columns: 1fr 1fr 1fr; } }
+    .card { background: var(--card); border-radius: 20px; padding: 12px; display: flex; flex-direction: column;
+            box-shadow: 0 1px 0 var(--line); cursor: pointer; transition: transform .12s; }
+    .card:active { transform: scale(.98); }
+    .pic { height: 96px; border-radius: 16px; display: grid; place-items: center; font-size: 56px; margin-bottom: 10px; }
+    .card .name { font-weight: 700; font-size: 16px; line-height: 1.3; }
+    .card .en { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .card .row { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 10px; }
+    .price { font-weight: 800; font-size: 15px; white-space: nowrap; }
+    .card .stepper { gap: 4px; }
+    .card .stepper button { width: 26px; height: 26px; font-size: 16px; }
+    .price small { font-weight: 500; color: var(--muted); font-size: 11px; }
+    .plus { width: 34px; height: 34px; border-radius: 50%; background: var(--red); color: #fff; font-size: 22px; line-height: 1; }
+
+    .stepper { display: flex; align-items: center; gap: 8px; background: var(--bg); border-radius: 999px; padding: 3px; }
+    .stepper button { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: var(--ink);
+                      font-size: 18px; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    .stepper b { min-width: 16px; text-align: center; }
+
+    /* ---------- Bottom cart bar ---------- */
+    #cartBar { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px 16px; z-index: 30;
+               background: linear-gradient(to top, var(--bg) 70%, transparent); }
+    #cartBar button { width: 100%; max-width: 528px; margin: 0 auto; display: flex; justify-content: space-between;
+                      align-items: center; background: var(--red); color: #fff; padding: 15px 18px;
+                      border-radius: 18px; font-size: 17px; font-weight: 700; box-shadow: 0 6px 20px rgba(200,16,46,.3); }
+    #count { background: #fff; color: var(--red); border-radius: 999px; padding: 1px 9px; margin-left: 8px; }
+
+    /* ---------- Item sheet ---------- */
+    .overlay { position: fixed; inset: 0; background: rgba(20,15,10,.45); z-index: 40; display: flex;
+               align-items: flex-end; justify-content: center; }
+    .sheet { background: var(--card); width: 100%; max-width: 560px; border-radius: 26px 26px 0 0;
+             padding: 18px 18px 22px; animation: up .22s ease-out; max-height: 92vh; overflow: auto; }
+    @keyframes up { from { transform: translateY(40px); opacity: 0; } }
+    .sheet .pic { height: 170px; font-size: 100px; }
+    .sheet h3 { margin: 4px 0 2px; font-size: 22px; }
+    .sheet .en { color: var(--muted); }
+    .sheet .desc { color: #4a453f; line-height: 1.7; margin: 10px 0; }
+    .extra { display: flex; justify-content: space-between; align-items: center; border: 1.5px solid var(--line);
+             border-radius: 14px; padding: 12px; margin-top: 8px; cursor: pointer; }
+    .extra.on { border-color: var(--red); background: #fff5f6; }
+    .extra .tick { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line); display: grid; place-items: center; color: #fff; font-size: 14px; }
+    .extra.on .tick { background: var(--red); border-color: var(--red); }
+    .sheet-foot { display: flex; gap: 12px; align-items: center; margin-top: 18px; }
+    .sheet-foot .stepper { padding: 6px; }
+    .sheet-foot .stepper button { width: 36px; height: 36px; }
+    .main-btn { flex: 1; display: flex; align-items: center; background: var(--red); color: #fff; font-size: 17px; font-weight: 700;
+                padding: 15px; border-radius: 16px; display: flex; justify-content: space-between; }
+    .main-btn:disabled { opacity: .5; }
+
+    /* ---------- Cart / checkout ---------- */
+    .box { background: var(--card); margin: 14px 16px; border-radius: 20px; padding: 14px 16px; }
+    .box h4 { margin: 0 0 8px; font-size: 16px; }
+    .line { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .line:last-child { border-bottom: 0; }
+    .line .pic { width: 54px; height: 54px; font-size: 30px; margin: 0; border-radius: 14px; flex: none; }
+    .line .info { flex: 1; }
+    .line .info div:first-child { font-weight: 700; }
+    .line .info div:last-child { color: var(--muted); font-size: 14px; }
+    .add-more { color: var(--red); background: none; font-weight: 700; font-size: 15px; padding: 8px 0 0; }
+    .sum { display: flex; justify-content: space-between; padding: 5px 0; color: #4a453f; }
+    .sum.total { font-weight: 800; color: var(--ink); font-size: 18px; border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; }
+    label { display: block; margin: 12px 0 5px; color: var(--muted); font-size: 14px; }
+    input, textarea { width: 100%; padding: 12px; font-size: 16px; font-family: inherit;
+                      border: 1.5px solid var(--line); border-radius: 12px; background: #fffdfa; }
+    input:focus, textarea:focus { outline: none; border-color: var(--red); }
+    .pay { display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--red); background: #fff5f6;
+           border-radius: 14px; padding: 12px; font-weight: 700; }
+    #error { color: var(--red); margin: 0 16px; min-height: 1.2em; }
+    .place { width: calc(100% - 32px); margin: 8px 16px; }
+
+    /* ---------- Tracking ---------- */
+    .done-top { text-align: center; padding: 26px 16px 6px; }
+    .done-top .check { width: 74px; height: 74px; border-radius: 50%; background: var(--green); color: #fff;
+                       font-size: 38px; display: grid; place-items: center; margin: 0 auto 10px; }
+    .done-top h2 { margin: 0; }
+    .done-top p { color: var(--muted); margin: 6px 0 0; }
+    .steps { list-style: none; margin: 0; padding: 0; }
+    .steps li { display: flex; gap: 12px; align-items: center; padding: 10px 0; color: #b5aea6; position: relative; }
+    .steps li .dot { width: 34px; height: 34px; border-radius: 50%; background: var(--bg); display: grid;
+                     place-items: center; font-size: 17px; flex: none; }
+    .steps li.done { color: var(--ink); }
+    .steps li.done .dot { background: #e6f3ec; }
+    .steps li.now { color: var(--ink); font-weight: 800; }
+    .steps li.now .dot { background: var(--green); color: #fff; box-shadow: 0 0 0 6px #e6f3ec; }
+    #cancelled { color: var(--red); font-weight: 700; }
+
+    /* ---------- Voice: floating mic + Hala panel ---------- */
+    #voiceFab { position: fixed; left: 16px; bottom: 20px; z-index: 35; background: var(--ink); color: #fff;
+                border-radius: 999px; padding: 12px 18px 12px 14px; font-size: 16px; font-weight: 700;
+                display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+    #voiceFab .mic { width: 34px; height: 34px; border-radius: 50%; background: var(--red); display: grid; place-items: center; }
+    body.has-cart #voiceFab { bottom: 92px; }
+    @media (min-width: 600px) { #voiceFab { left: calc(50% - 264px); } }
+
+    #voicePanel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; justify-content: center; }
+    #voicePanel .card2 { width: 100%; max-width: 560px; background: var(--ink); color: #fff;
+                         border-radius: 26px 26px 0 0; padding: 18px 18px 22px; animation: up .22s ease-out;
+                         box-shadow: 0 -10px 30px rgba(0,0,0,.25); }
+    .hala-row { display: flex; align-items: center; gap: 14px; }
+    .avatar { width: 58px; height: 58px; border-radius: 50%; background: var(--red); display: grid; place-items: center;
+              font-weight: 800; font-size: 18px; position: relative; flex: none; }
+    .avatar::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--red); opacity: 0; }
+    [data-state="speaking"] .avatar::after { animation: ring 1.2s infinite; border-color: var(--gold); }
+    [data-state="listening"] .avatar::after { animation: ring 1s infinite; }
+    [data-state="listening"] .avatar { background: #e0203e; }
+    @keyframes ring { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+    #voiceStatus { font-size: 13px; color: var(--gold); font-weight: 700; }
+    #halaSays { font-size: 18px; font-weight: 700; line-height: 1.5; margin-top: 2px; }
+    #heard { margin: 14px 0 0; background: rgba(255,255,255,.08); border-radius: 14px; padding: 10px 12px;
+             color: #e8e2da; min-height: 1.5em; font-size: 16px; }
+    #heard:empty { display: none; }
+    .panel-btns { display: flex; gap: 10px; margin-top: 14px; }
+    .panel-btns button { flex: 1; padding: 13px; border-radius: 14px; font-size: 16px; font-weight: 700; }
+    #againBtn { background: var(--red); color: #fff; }
+    #endBtn { background: rgba(255,255,255,.12); color: #fff; }
+    [data-state="listening"] #againBtn, [data-state="speaking"] #againBtn, [data-state="thinking"] #againBtn { display: none; }
   </style>
 </head>
 <body>
-  <header><h1>هلا<span>.</span></h1></header>
+  <div class="app">
 
-  <main>
-    <!-- 1. Menu -->
+    <!-- ===== 1. HOME / MENU ===== -->
     <section id="menuSection">
-      <div id="voiceBox">
-        <select id="voiceSelect" onchange="changeVoice()"></select>
-        <button id="driveBtn" onclick="toggleConversation()">🚗 اطلب مثل الدرايف ثرو</button>
-        <button id="micBtn" onclick="startListening()">🎤 جملة وحدة بصوتك</button>
-        <p id="heard"></p>
-        <div style="display:flex; gap:8px; margin-bottom:12px">
-          <input id="typedOrder" placeholder="أو اكتب طلبك هني... مثلاً: أبي جبس وبيبسي">
-          <button onclick="handleVoiceText(document.getElementById('typedOrder').value)">أرسل</button>
+      <header>
+        <div class="top">
+          <div class="logo">هلا<span>.</span></div>
+          <div class="deliver">🛵 توصيل للبيت</div>
         </div>
+      </header>
+
+      <div class="hero">
+        <h2>اطلب بصوتك 🎤</h2>
+        <p>كلم هلا بالبحريني مثل الدرايف ثرو، وهي ترتب طلبك.</p>
+        <button onclick="toggleConversation()">جرب الحين</button>
+        <div class="big">🍔</div>
       </div>
-      <h2>شنو تحب تطلب اليوم؟</h2>
-      <div id="menu">...جاري التحميل</div>
+
+      <div class="cats" id="cats"></div>
+      <div class="section" id="sectionTitle">المنيو</div>
+      <div class="grid" id="menu">...جاري التحميل</div>
     </section>
 
-    <!-- 2. Checkout -->
-    <section id="checkout">
-      <h2>سلتك</h2>
-      <div id="lines"></div>
-      <p><b>المجموع: <span id="total"></span> د.ب</b></p>
+    <!-- ===== 2. CART + CHECKOUT ===== -->
+    <section id="checkout" class="hidden">
+      <header>
+        <div class="top">
+          <button class="back" onclick="showMenu()">→</button>
+          <div class="title">سلتك</div>
+          <div style="width:38px"></div>
+        </div>
+      </header>
 
-      <label>الاسم</label>
-      <input id="name">
-      <label>رقم الهاتف</label>
-      <input id="phone" inputmode="tel">
-      <label>العنوان (مجمع، طريق، مبنى)</label>
-      <textarea id="address"></textarea>
-      <p>💵 الدفع نقداً عند الاستلام</p>
+      <div class="box">
+        <div id="lines"></div>
+        <button class="add-more" onclick="showMenu()">+ أضف شي ثاني</button>
+      </div>
 
-      <button id="placeBtn" onclick="placeOrder()">أكد الطلب</button>
-      <button onclick="showMenu()" style="background:#eee;color:#000;width:100%;margin-top:8px">رجوع للمنيو</button>
+      <div class="box">
+        <h4>📍 التوصيل</h4>
+        <label>الاسم</label>
+        <input id="name" autocomplete="name">
+        <label>رقم الهاتف</label>
+        <input id="phone" inputmode="tel" autocomplete="tel" placeholder="3xxxxxxx">
+        <label>العنوان (مجمع، طريق، مبنى)</label>
+        <textarea id="address" rows="2"></textarea>
+      </div>
+
+      <div class="box">
+        <h4>💳 طريقة الدفع</h4>
+        <div class="pay">💵 كاش عند الاستلام</div>
+      </div>
+
+      <div class="box">
+        <div class="sum"><span>المجموع الفرعي</span><span><span id="subtotal">0.000</span> د.ب</span></div>
+        <div class="sum"><span>التوصيل</span><span>مجاني</span></div>
+        <div class="sum total"><span>المجموع</span><span><span id="total">0.000</span> د.ب</span></div>
+      </div>
+
       <div id="error"></div>
+      <button id="placeBtn" class="main-btn place" onclick="placeOrder()">
+        <span>أكد الطلب</span><span><span id="placeTotal">0.000</span> د.ب</span>
+      </button>
     </section>
 
-    <!-- 3. Done -->
-    <section id="done">
-      <h2>✅ استلمنا طلبك!</h2>
-      <p>رقم الطلب: <b id="orderId"></b></p>
-      <p>المجموع: <b id="doneTotal"></b> د.ب</p>
-      <p>حالة الطلب: <b id="statusText">...</b></p>
+    <!-- ===== 3. ORDER TRACKING ===== -->
+    <section id="done" class="hidden">
+      <header>
+        <div class="top"><div class="logo">هلا<span>.</span></div><div class="deliver">طلب <b id="orderId"></b></div></div>
+      </header>
+      <div class="done-top">
+        <div class="check">✓</div>
+        <h2>استلمنا طلبك!</h2>
+        <p>المجموع <b id="doneTotal"></b> د.ب · كاش عند الاستلام</p>
+      </div>
+      <div class="box">
+        <h4>حالة الطلب</h4>
+        <ul class="steps" id="steps"></ul>
+        <div id="cancelled" class="hidden">تم إلغاء الطلب</div>
+      </div>
+      <div class="box"><h4>طلبك</h4><div id="doneLines"></div></div>
+      <button class="main-btn place" style="justify-content:center" onclick="newOrder()">اطلب مرة ثانية</button>
     </section>
-  </main>
+  </div>
 
-  <div id="cartBar">
+  <!-- Bottom cart bar -->
+  <div id="cartBar" class="hidden">
     <button onclick="showCheckout()">
-      <span>السلة (<span id="count">0</span>)</span>
+      <span><span id="count">0</span> عرض السلة</span>
       <span><span id="barTotal">0.000</span> د.ب</span>
     </button>
   </div>
 
+  <!-- Item details sheet -->
+  <div id="itemSheet" class="overlay hidden" onclick="if (event.target === this) closeItem()">
+    <div class="sheet" id="sheetBody"></div>
+  </div>
+
+  <!-- Floating mic -->
+  <button id="voiceFab" onclick="toggleConversation()"><span class="mic">🎤</span>اطلب بصوتك</button>
+
+  <!-- Hala voice panel -->
+  <div id="voicePanel" class="hidden" data-state="idle">
+    <div class="card2">
+      <div class="hala-row">
+        <div class="avatar">هلا</div>
+        <div>
+          <div id="voiceStatus">هلا</div>
+          <div id="halaSays"></div>
+        </div>
+      </div>
+      <p id="heard"></p>
+      <div class="panel-btns">
+        <button id="againBtn" onclick="startListening()">🎤 تكلم</button>
+        <button id="endBtn" onclick="stopConversation()">إنهاء</button>
+      </div>
+    </div>
+  </div>
+
   <script>
-    let MENU = [];   // filled from the backend
-    let cart = [];   // list of {item_id, qty}
+    let MENU = [];          // filled from the backend
+    let cart = [];          // list of {item_id, qty}
+    let activeCat = "all";  // selected category chip
 
-    // ---------- Live tracking ----------
-    const STATUS_AR = {
-      received: "استلمنا طلبك ✅",
-      preparing: "قاعدين نجهزه 👨‍🍳",
-      out_for_delivery: "الطلب في الطريق 🛵",
-      delivered: "تم التوصيل، بالعافية! 😋",
-      cancelled: "تم إلغاء الطلب",
+    // Look of each item (emoji picture, colour, description). Edit freely.
+    const LOOK = {
+      1: { e: "🍔", bg: "#ffe6c7", d: "صدر دياي مقرمش، خس طازج وصوص هلا الخاص في خبز طري." },
+      2: { e: "🌯", bg: "#f9e2cf", d: "شاورما دياي ملفوفة بخبز صاج مع ثوم ومخلل." },
+      3: { e: "🍟", bg: "#fff1b8", d: "جبس ذهبي مقرمش ومملح على الطريقة." },
+      4: { e: "🥤", bg: "#dcecff", d: "بيبسي بارد ينعش." },
+      5: { e: "🧀", bg: "#fff3c4", d: "شريحة جبن شيدر زيادة على وجبتك." },
+      6: { e: "🍅", bg: "#ffdcdc", d: "كاتشب زيادة على كيفك." },
     };
-
-    async function trackOrder(orderId) {
-      try {
-        const response = await fetch(`/orders/${orderId}`);
-        const o = await response.json();
-        document.getElementById("statusText").textContent = STATUS_AR[o.status];
-        if (o.status === "delivered" || o.status === "cancelled") return;
-      } catch (error) {
-        document.getElementById("statusText").textContent = "...جاري التحديث";
-      }
-      setTimeout(() => trackOrder(orderId), 3000);
-    }
+    const look = id => LOOK[id] || { e: "🍽️", bg: "#eee", d: "" };
+    const CAT_AR = { Burgers: "برقر", Sandwiches: "ساندويتشات", Sides: "جوانب", Drinks: "مشروبات", Extras: "إضافات" };
+    const SUGGEST = { 1: [5], 3: [6] };    // extras shown inside an item: burger → cheese, fries → ketchup
+    const money = n => n.toFixed(3);
 
     // ---------- Menu ----------
     async function loadMenu() {
       const response = await fetch("/menu");
       MENU = await response.json();
-      const box = document.getElementById("menu");
-      box.innerHTML = "";
-      for (const item of MENU) {
-        box.innerHTML += `
-          <div class="item">
-            <div>
-              <div class="name">${item.name_ar}</div>
-              <div class="en">${item.name_en}</div>
-              <div class="price">${item.price.toFixed(3)} د.ب</div>
-            </div>
-            <button onclick="addToCart(${item.id})">أضف</button>
+      renderCats();
+      renderMenu();
+    }
+
+    function renderCats() {
+      const cats = ["all", ...new Set(MENU.map(m => m.category))];
+      document.getElementById("cats").innerHTML = cats.map(c =>
+        `<button class="cat ${c === activeCat ? "on" : ""}" onclick="pickCat('${c}')">${c === "all" ? "الكل" : (CAT_AR[c] || c)}</button>`
+      ).join("");
+    }
+
+    function pickCat(c) {
+      activeCat = c;
+      renderCats();
+      renderMenu();
+    }
+
+    function renderMenu() {
+      const items = MENU.filter(m => activeCat === "all" || m.category === activeCat);
+      document.getElementById("sectionTitle").textContent = activeCat === "all" ? "المنيو" : (CAT_AR[activeCat] || activeCat);
+      document.getElementById("menu").innerHTML = items.map(item => {
+        const q = qtyOf(item.id);
+        const action = q
+          ? `<div class="stepper" onclick="event.stopPropagation()">
+               <button onclick="changeQty(${item.id}, -1)">−</button><b>${q}</b>
+               <button onclick="changeQty(${item.id}, 1)">+</button></div>`
+          : `<button class="plus" onclick="event.stopPropagation(); addToCart(${item.id})">+</button>`;
+        return `
+          <div class="card" onclick="openItem(${item.id})">
+            <div class="pic" style="background:${look(item.id).bg}">${look(item.id).e}</div>
+            <div class="name">${item.name_ar}</div>
+            <div class="en">${item.name_en}</div>
+            <div class="row"><div class="price">${money(item.price)} <small>د.ب</small></div>${action}</div>
           </div>`;
-      }
+      }).join("");
+    }
+
+    // ---------- Item sheet (tap a card) ----------
+    let sheet = null;   // {id, qty, extras: Set}
+
+    function openItem(id) {
+      sheet = { id, qty: 1, extras: new Set() };
+      renderSheet();
+      document.getElementById("itemSheet").classList.remove("hidden");
+    }
+
+    function closeItem() {
+      document.getElementById("itemSheet").classList.add("hidden");
+      sheet = null;
+    }
+
+    function renderSheet() {
+      const item = MENU.find(m => m.id === sheet.id);
+      let total = item.price * sheet.qty;
+      const extras = (SUGGEST[item.id] || []).map(xid => MENU.find(m => m.id === xid)).filter(Boolean);
+      const extrasHtml = extras.map(x => {
+        const on = sheet.extras.has(x.id);
+        if (on) total += x.price * sheet.qty;
+        return `<div class="extra ${on ? "on" : ""}" onclick="toggleExtra(${x.id})">
+                  <span>${look(x.id).e} ${x.name_ar}</span>
+                  <span style="display:flex;gap:10px;align-items:center">+${money(x.price)}<span class="tick">${on ? "✓" : ""}</span></span>
+                </div>`;
+      }).join("");
+      document.getElementById("sheetBody").innerHTML = `
+        <div class="pic" style="background:${look(item.id).bg}">${look(item.id).e}</div>
+        <h3>${item.name_ar}</h3>
+        <div class="en">${item.name_en}</div>
+        <p class="desc">${look(item.id).d}</p>
+        ${extras.length ? "<b>تبي تضيف؟</b>" + extrasHtml : ""}
+        <div class="sheet-foot">
+          <div class="stepper">
+            <button onclick="sheetQty(-1)">−</button><b>${sheet.qty}</b><button onclick="sheetQty(1)">+</button>
+          </div>
+          <button class="main-btn" onclick="addFromSheet()"><span>أضف للسلة</span><span>${money(total)} د.ب</span></button>
+        </div>`;
+    }
+
+    function sheetQty(change) {
+      sheet.qty = Math.min(20, Math.max(1, sheet.qty + change));
+      renderSheet();
+    }
+
+    function toggleExtra(xid) {
+      if (sheet.extras.has(xid)) sheet.extras.delete(xid);
+      else sheet.extras.add(xid);
+      renderSheet();
+    }
+
+    function addFromSheet() {
+      const lines = [{ item_id: sheet.id, qty: sheet.qty }];
+      sheet.extras.forEach(xid => lines.push({ item_id: xid, qty: sheet.qty }));
+      addItems(lines);
+      closeItem();
     }
 
     // ---------- Cart ----------
     function addToCart(itemId) {
       const line = cart.find(l => l.item_id === itemId);
-      if (line) line.qty += 1;
+      if (line) line.qty = Math.min(20, line.qty + 1);
       else cart.push({ item_id: itemId, qty: 1 });
       updateCart();
     }
 
     function changeQty(itemId, change) {
       const line = cart.find(l => l.item_id === itemId);
-      line.qty += change;
+      if (!line) return;
+      line.qty = Math.min(20, line.qty + change);
       if (line.qty <= 0) cart = cart.filter(l => l.item_id !== itemId);
       updateCart();
-      if (cart.length === 0) showMenu();
     }
 
     function cartTotal() {
@@ -170,106 +427,131 @@
       return total;
     }
 
+    function linesHtml(lines, withStepper) {
+      return lines.map(line => {
+        const item = MENU.find(m => m.id === line.item_id);
+        const right = withStepper
+          ? `<div class="stepper"><button onclick="changeQty(${item.id}, -1)">−</button><b>${line.qty}</b>
+               <button onclick="changeQty(${item.id}, 1)">+</button></div>`
+          : `<b>×${line.qty}</b>`;
+        return `<div class="line">
+                  <div class="pic" style="background:${look(item.id).bg}">${look(item.id).e}</div>
+                  <div class="info"><div>${item.name_ar}</div><div>${money(item.price * line.qty)} د.ب</div></div>
+                  ${right}
+                </div>`;
+      }).join("");
+    }
+
     function updateCart() {
       const count = cart.reduce((n, l) => n + l.qty, 0);
+      const total = money(cartTotal());
       document.getElementById("count").textContent = count;
-      document.getElementById("barTotal").textContent = cartTotal().toFixed(3);
-      document.getElementById("total").textContent = cartTotal().toFixed(3);
-      document.getElementById("cartBar").style.display = count > 0 ? "block" : "none";
-
-      const lines = document.getElementById("lines");
-      lines.innerHTML = "";
-      for (const line of cart) {
-        const item = MENU.find(m => m.id === line.item_id);
-        lines.innerHTML += `
-          <div class="line">
-            <span>${item.name_ar}</span>
-            <span class="qty">
-              <button onclick="changeQty(${item.id}, -1)">−</button>
-              ${line.qty}
-              <button onclick="changeQty(${item.id}, 1)">+</button>
-            </span>
-          </div>`;
-      }
+      for (const id of ["barTotal", "subtotal", "total", "placeTotal"]) document.getElementById(id).textContent = total;
+      document.getElementById("lines").innerHTML = cart.length ? linesHtml(cart, true)
+        : `<p style="color:var(--muted);text-align:center">السلة فاضية</p>`;
+      document.getElementById("placeBtn").disabled = cart.length === 0;
+      const onMenu = !document.getElementById("menuSection").classList.contains("hidden");
+      document.getElementById("cartBar").classList.toggle("hidden", !(onMenu && count > 0));
+      document.body.classList.toggle("has-cart", onMenu && count > 0);
+      if (MENU.length) renderMenu();
     }
 
     // ---------- Switching screens ----------
-    function showCheckout() {
-      document.getElementById("menuSection").style.display = "none";
-      document.getElementById("checkout").style.display = "block";
-      document.getElementById("cartBar").style.display = "none";
-    }
-
-    function showMenu() {
-      document.getElementById("checkout").style.display = "none";
-      document.getElementById("menuSection").style.display = "block";
+    function showScreen(id) {
+      for (const s of ["menuSection", "checkout", "done"]) {
+        document.getElementById(s).classList.toggle("hidden", s !== id);
+      }
+      document.getElementById("voiceFab").classList.toggle("hidden", id !== "menuSection" || convo);
+      window.scrollTo(0, 0);
       updateCart();
+    }
+    const showCheckout = () => showScreen("checkout");
+    const showMenu = () => showScreen("menuSection");
+
+    function newOrder() {
+      cart = [];
+      showMenu();
     }
 
     // ---------- Send the order to the backend ----------
     async function placeOrder() {
       const errorBox = document.getElementById("error");
       errorBox.textContent = "";
-
       const order = {
         customer_name: document.getElementById("name").value,
         phone: document.getElementById("phone").value,
         address: document.getElementById("address").value,
         items: cart,
       };
-
-      const response = await fetch("/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(order),
-      });
-
+      let response;
+      try {
+        response = await fetch("/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(order),
+        });
+      } catch (error) {
+        errorBox.textContent = "ما قدرنا نوصل للسيرفر، جرب مرة ثانية";
+        return;
+      }
       if (!response.ok) {
         errorBox.textContent = "تأكد من الاسم ورقم الهاتف (8 أرقام) والعنوان";
         return;
       }
-
       const saved = await response.json();
-      document.getElementById("checkout").style.display = "none";
-      document.getElementById("done").style.display = "block";
       document.getElementById("orderId").textContent = "#" + saved.id;
-      document.getElementById("doneTotal").textContent = saved.total.toFixed(3);
+      document.getElementById("doneTotal").textContent = money(saved.total);
+      document.getElementById("doneLines").innerHTML = linesHtml(cart, false);
       cart = [];
+      showScreen("done");
       trackOrder(saved.id);
     }
 
-    // ---------- Voice: choosing Hala's voice ----------
-    const VOICE_CHOICES = [
-      { label: "🇧🇭 ليلى (صوت بحريني)", lang: "ar-BH", name: /Laila|ليلى/ },
-      { label: "🇧🇭 علي (صوت بحريني)",  lang: "ar-BH", name: /Ali|علي/ },
+    // ---------- Live tracking ----------
+    const STEPS = [
+      { status: "received",         icon: "🧾", text: "استلمنا طلبك" },
+      { status: "preparing",        icon: "👨‍🍳", text: "قاعدين نجهزه" },
+      { status: "out_for_delivery", icon: "🛵", text: "الطلب في الطريق" },
+      { status: "delivered",        icon: "😋", text: "تم التوصيل، بالعافية!" },
     ];
+
+    function renderSteps(status) {
+      const now = STEPS.findIndex(s => s.status === status);
+      document.getElementById("steps").innerHTML = STEPS.map((s, i) =>
+        `<li class="${i < now ? "done" : i === now ? "now" : ""}"><span class="dot">${i < now ? "✓" : s.icon}</span>${s.text}</li>`
+      ).join("");
+      document.getElementById("cancelled").classList.toggle("hidden", status !== "cancelled");
+    }
+
+    async function trackOrder(orderId) {
+      try {
+        const response = await fetch(`/orders/${orderId}`);
+        const o = await response.json();
+        renderSteps(o.status);
+        if (o.status === "delivered" || o.status === "cancelled") return;
+      } catch (error) {
+        // keep the last status and try again
+      }
+      setTimeout(() => trackOrder(orderId), 3000);
+    }
+
+    // ---------- Voice panel ----------
+    const STATUS_LABEL = { idle: "هلا", speaking: "هلا تتكلم…", listening: "🔴 أسمعك… تكلم", thinking: "لحظة…" };
+    function setVoiceState(state) {
+      const panel = document.getElementById("voicePanel");
+      panel.dataset.state = state;
+      document.getElementById("voiceStatus").textContent = STATUS_LABEL[state];
+    }
+
+    // ---------- Voice: backup browser voice (only if Gemini/Fola fails) ----------
     let halaVoice = null;
 
     function loadVoices() {
       const voices = speechSynthesis.getVoices();
-      const select = document.getElementById("voiceSelect");
-      select.innerHTML = "";
-      VOICE_CHOICES.forEach((choice, i) => {
-        choice.voice = voices.find(v => v.lang === choice.lang && choice.name.test(v.name));
-        if (choice.voice) select.innerHTML += `<option value="${i}">${choice.label}</option>`;
-      });
-      if (!select.options.length) {           // Bahraini voices not found → any Arabic voice
-        halaVoice = voices.find(v => v.lang.startsWith("ar")) || null;
-        select.style.display = "none";
-        return;
-      }
-      select.style.display = "block";
-      let saved = null;
-      try { saved = localStorage.getItem("hala-voice"); } catch {}
-      if (saved !== null && select.querySelector(`option[value="${saved}"]`)) select.value = saved;
-      halaVoice = VOICE_CHOICES[select.value].voice;
-    }
-
-    function changeVoice() {
-      const select = document.getElementById("voiceSelect");
-      halaVoice = VOICE_CHOICES[select.value].voice;
-      try { localStorage.setItem("hala-voice", select.value); } catch {}   // remember the choice
-      speak("هلا والله! أنا هلا، شنو تحب تطلب؟");                           // preview the voice
+      halaVoice = voices.find(v => v.lang === "ar-BH" && /Laila|ليلى/.test(v.name))
+               || voices.find(v => v.lang === "ar-BH")
+               || voices.find(v => v.lang.startsWith("ar"))
+               || null;
     }
 
     if (window.speechSynthesis) {
@@ -279,8 +561,7 @@
 
     // ---------- Voice: speaking ----------
     // Hala says something. When she finishes, "then" runs (e.g. start listening again).
-    // 1st choice: Gemini AI voice (human-like). Backup: browser voice.
-    const AI_VOICES = ["Sulafat", "Achird"];   // same order as the voice menu: ليلى, علي
+    // 1st choice: Gemini AI voice (Fola). Backup: browser voice.
     let currentAudio = null;
     let speakId = 0;                           // stops old replies from playing late
 
@@ -291,18 +572,18 @@
     }
 
     async function speak(text, then) {
-      document.getElementById("heard").textContent = text;
+      document.getElementById("halaSays").textContent = text;
+      if (convo) setVoiceState("speaking");
       const clean = text.replace(/[^\p{L}\p{N}\s!؟?،.]/gu, "");   // remove emojis
       stopSpeaking();
       const myId = speakId;
       try {
-        const voice = AI_VOICES[document.getElementById("voiceSelect").value] || "Sulafat";
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 9000);          // max 9 seconds wait
         const response = await fetch("/voice/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: clean, voice: voice }),
+          body: JSON.stringify({ text: clean }),
           signal: ctrl.signal,
         });
         clearTimeout(timer);
@@ -332,40 +613,40 @@
     function startListening() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       const heard = document.getElementById("heard");
-      const btn = document.getElementById("micBtn");
 
       if (!SpeechRecognition) {
         heard.textContent = "المتصفح ما يدعم الصوت، استخدم Edge أو Chrome";
+        setVoiceState("idle");
         return;
       }
 
       const rec = new SpeechRecognition();
       rec.lang = "ar-BH";
       rec.interimResults = true;
-
-      btn.classList.add("listening");
-      btn.textContent = "🔴 أسمعك... تكلم";
+      let gotFinal = false;
+      setVoiceState("listening");
+      heard.textContent = "";
 
       rec.onresult = (event) => {
         let text = "";
         for (const result of event.results) text += result[0].transcript;
         heard.textContent = "«" + text + "»";
         const last = event.results[event.results.length - 1];
-        if (last.isFinal) handleVoiceText(text);
-      };
-
-      rec.onerror = (event) => {
-        if (convo) {
-          stopConversation();
-          heard.textContent = "ما سمعتك زين (" + event.error + ")، اضغط الزر وجرب مرة ثانية";
-        } else {
-          heard.textContent = "ما قدرت أسمعك (" + event.error + ")";
+        if (last.isFinal) {
+          gotFinal = true;
+          setVoiceState("thinking");
+          handleVoiceText(text);
         }
       };
 
+      rec.onerror = (event) => {
+        heard.textContent = event.error === "no-speech"
+          ? "ما سمعت شي، اضغط 🎤 تكلم وكمل"
+          : "ما سمعتك زين (" + event.error + ")، اضغط 🎤 تكلم وجرب مرة ثانية";
+      };
+
       rec.onend = () => {
-        btn.classList.remove("listening");
-        btn.textContent = "🎤 جملة وحدة بصوتك";
+        if (convo && !gotFinal) setVoiceState("idle");     // nothing heard → show the 🎤 button
       };
 
       rec.start();
@@ -498,18 +779,20 @@
       stage = "order";
       pendingOffer = null;
       offered = new Set();
-      const btn = document.getElementById("driveBtn");
-      btn.classList.add("on");
-      btn.textContent = "⏹️ وقف المحادثة";
+      closeItem();
+      document.getElementById("heard").textContent = "";
+      document.getElementById("voicePanel").classList.remove("hidden");
+      document.getElementById("voiceFab").classList.add("hidden");
+      setVoiceState("speaking");
       speak(pick(SAY.greet), startListening);
     }
 
     function stopConversation() {
       convo = false;
       stopSpeaking();
-      const btn = document.getElementById("driveBtn");
-      btn.classList.remove("on");
-      btn.textContent = "🚗 اطلب مثل الدرايف ثرو";
+      document.getElementById("voicePanel").classList.add("hidden");
+      const onMenu = !document.getElementById("menuSection").classList.contains("hidden");
+      document.getElementById("voiceFab").classList.toggle("hidden", !onMenu);
     }
 
     function readBackOrder(prefix = "") {
@@ -554,7 +837,6 @@
     // ---------- The brain: what did the customer say? ----------
     async function handleVoiceText(text) {
       if (!text || !text.trim()) return;
-      document.getElementById("typedOrder").value = "";
 
       // 1. Waiting for yes / no on the final order
       if (convo && stage === "confirm") {
@@ -663,8 +945,6 @@
     // Asks the backend which items are in the sentence (does NOT add them).
     // Returns [{item_id, qty}] ([] = nothing understood, null = error)
     async function understand(text) {
-      const heard = document.getElementById("heard");
-      heard.textContent = "«" + text + "» ...جاري الفهم";
       try {
         const response = await fetch("/voice/understand", {
           method: "POST",
