@@ -1,12 +1,14 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from database import create_tables, get_connection
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-from ai import understand_order
+from ai import understand_order, make_speech
 from matcher import match_order
+
 app = FastAPI()
 create_tables()
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 MENU = [
     {"id": 1, "name_ar": "همبرقه دياي", "name_en": "Chicken Burger", "price": 1.600, "category": "Burgers"},
@@ -18,14 +20,10 @@ MENU = [
 STATUSES = ["received", "preparing", "out_for_delivery", "delivered", "cancelled"]
 
 
-# ---------- Data shapes (what the API accepts) ----------
-class VoiceText(BaseModel):
-    text: str = Field(min_length=1, max_length=500)
-
+# ---------- Data shapes ----------
 class OrderItem(BaseModel):
     item_id: int
     qty: int = Field(gt=0, le=20)
-
 
 class NewOrder(BaseModel):
     customer_name: str = Field(min_length=1)
@@ -33,50 +31,52 @@ class NewOrder(BaseModel):
     address: str = Field(min_length=3)
     items: list[OrderItem] = Field(min_length=1)
 
-
 class StatusUpdate(BaseModel):
     status: str
 
+class VoiceText(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+class SpeakText(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+    voice: str = "Sulafat"
+
 
 # ---------- Helpers ----------
-
-def find_item(item_id: int):
-    """Return the menu item with this id, or None if it doesn't exist."""
+def find_item(item_id):
     for item in MENU:
         if item["id"] == item_id:
             return item
     return None
 
-
-def load_order(order_id: int):
-    """Read one order + its items from the database. Returns None if not found."""
+def load_order(order_id):
     with get_connection() as conn:
-        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
-        if row is None:
+        order = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if order is None:
             return None
-        items = conn.execute(
-            "SELECT item_id, name_ar, name_en, qty, price FROM order_items WHERE order_id = ?",
-            (order_id,),
-        ).fetchall()
-    order = dict(row)
-    order["items"] = [dict(i) for i in items]
-    return order
+        items = conn.execute("SELECT * FROM order_items WHERE order_id = ?", (order_id,)).fetchall()
+    result = dict(order)
+    result["items"] = [dict(i) for i in items]
+    return result
 
 
-# ---------- Menu ----------
-
+# ---------- Pages ----------
 @app.get("/")
 def home():
     return FileResponse("static/index.html")
 
+@app.get("/dashboard")
+def dashboard():
+    return FileResponse("static/dashboard.html")
 
+
+# ---------- Menu ----------
 @app.get("/menu")
 def get_menu():
     return MENU
 
-
 @app.get("/menu/{item_id}")
-def get_item(item_id: int):
+def get_menu_item(item_id: int):
     item = find_item(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
@@ -84,33 +84,36 @@ def get_item(item_id: int):
 
 
 # ---------- Orders ----------
-
 @app.post("/orders")
-def place_order(order: NewOrder):
+def create_order(order: NewOrder):
     total = 0
     lines = []
     for line in order.items:
-        menu_item = find_item(line.item_id)
-        if menu_item is None:
-            raise HTTPException(status_code=400, detail=f"Item {line.item_id} is not on the menu")
-        total += menu_item["price"] * line.qty          # price from MENU, never from the customer
-        lines.append((menu_item["id"], menu_item["name_ar"], menu_item["name_en"],
-                      line.qty, menu_item["price"]))
+        item = find_item(line.item_id)
+        if item is None:
+            raise HTTPException(status_code=400, detail=f"Item {line.item_id} not on the menu")
+        total += item["price"] * line.qty          # price is calculated on the server
+        lines.append((item, line.qty))
 
     with get_connection() as conn:
         cur = conn.execute(
             "INSERT INTO orders (customer_name, phone, address, total) VALUES (?, ?, ?, ?)",
             (order.customer_name, order.phone, order.address, round(total, 3)),
         )
-        order_id = cur.lastrowid                         # id the database just created
-        for l in lines:
+        order_id = cur.lastrowid
+        for item, qty in lines:
             conn.execute(
                 "INSERT INTO order_items (order_id, item_id, name_ar, name_en, qty, price) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (order_id, *l),
+                (order_id, item["id"], item["name_ar"], item["name_en"], qty, item["price"]),
             )
     return load_order(order_id)
 
+@app.get("/orders")
+def list_orders():
+    with get_connection() as conn:
+        rows = conn.execute("SELECT id FROM orders ORDER BY id DESC LIMIT 50").fetchall()
+    return [load_order(r["id"]) for r in rows]
 
 @app.get("/orders/{order_id}")
 def get_order(order_id: int):
@@ -119,57 +122,44 @@ def get_order(order_id: int):
         raise HTTPException(status_code=404, detail="Order not found")
     return order
 
-
 @app.patch("/orders/{order_id}/status")
 def update_status(order_id: int, body: StatusUpdate):
     if body.status not in STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
     with get_connection() as conn:
         cur = conn.execute("UPDATE orders SET status = ? WHERE id = ?", (body.status, order_id))
-    if cur.rowcount == 0:                                # nothing changed, so no such order
+    if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="Order not found")
     return load_order(order_id)
-@app.get("/orders")
-def list_orders():
-    """All orders, newest first. Used by the restaurant dashboard."""
-    with get_connection() as conn:
-        rows = conn.execute("SELECT id FROM orders ORDER BY id DESC LIMIT 50").fetchall()
-    return [load_order(row["id"]) for row in rows]
 
 
-@app.get("/dashboard")
-def dashboard_page():
-    return FileResponse("static/dashboard.html")
+# ---------- Voice: understanding ----------
 @app.post("/voice/understand")
 def voice_understand(body: VoiceText):
-    # 1) Fast path: simple keyword matching (instant, no internet needed)
-    result = match_order(body.text, MENU)
+    result = match_order(body.text, MENU)          # 1st: fast keywords
     source = "keywords"
-
-    # 2) Only if keywords found nothing, ask the AI (slower, but smarter)
     if not result["items"]:
         try:
-            result = understand_order(body.text, MENU)
+            result = understand_order(body.text, MENU)   # 2nd: AI fallback
             source = "ai"
         except Exception as e:
             print("AI unavailable:", e)
 
-    # Never trust the answer blindly: keep only real menu items with sensible quantities
     items = []
-    for line in result.get("items", []):
+    for line in result.get("items", []):          # AI suggests, system verifies
         item = find_item(int(line.get("item_id", 0)))
         qty = int(line.get("qty", 1))
         if item is not None and 1 <= qty <= 20:
             items.append({"item_id": item["id"], "qty": qty})
-
     return {"heard": body.text, "items": items, "reply": result.get("reply", ""), "source": source}
 
-    # Never trust the AI blindly: keep only real menu items with sensible quantities
-    items = []
-    for line in result.get("items", []):
-        item = find_item(int(line.get("item_id", 0)))
-        qty = int(line.get("qty", 1))
-        if item is not None and 1 <= qty <= 20:
-            items.append({"item_id": item["id"], "qty": qty})
 
-    return {"heard": body.text, "items": items, "reply": result.get("reply", "")}
+# ---------- Voice: speaking (Gemini AI voice) ----------
+@app.post("/voice/speak")
+def voice_speak(body: SpeakText):
+    try:
+        audio = make_speech(body.text, body.voice)
+    except Exception as e:
+        print("TTS unavailable:", e)
+        raise HTTPException(status_code=503, detail="AI voice not available")
+    return Response(content=audio, media_type="audio/wav")

@@ -279,16 +279,52 @@
 
     // ---------- Voice: speaking ----------
     // Hala says something. When she finishes, "then" runs (e.g. start listening again).
-    function speak(text, then) {
+    // 1st choice: Gemini AI voice (human-like). Backup: browser voice.
+    const AI_VOICES = ["Sulafat", "Achird"];   // same order as the voice menu: ليلى, علي
+    let currentAudio = null;
+    let speakId = 0;                           // stops old replies from playing late
+
+    function stopSpeaking() {
+      speakId++;
+      speechSynthesis.cancel();
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+    }
+
+    async function speak(text, then) {
       document.getElementById("heard").textContent = text;
-      if (!window.speechSynthesis) { if (then) then(); return; }
       const clean = text.replace(/[^\p{L}\p{N}\s!؟?،.]/gu, "");   // remove emojis
+      stopSpeaking();
+      const myId = speakId;
+      try {
+        const voice = AI_VOICES[document.getElementById("voiceSelect").value] || "Sulafat";
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 9000);          // max 9 seconds wait
+        const response = await fetch("/voice/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean, voice: voice }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!response.ok) throw new Error("AI voice failed");
+        const url = URL.createObjectURL(await response.blob());
+        if (myId !== speakId) return;                               // user stopped meanwhile
+        currentAudio = new Audio(url);
+        currentAudio.onended = () => { URL.revokeObjectURL(url); if (then) then(); };
+        await currentAudio.play();
+      } catch (error) {
+        if (myId !== speakId) return;
+        browserSpeak(clean, then);                                  // backup voice
+      }
+    }
+
+    function browserSpeak(clean, then) {
+      if (!window.speechSynthesis) { if (then) then(); return; }
       const say = new SpeechSynthesisUtterance(clean);
       if (halaVoice) { say.voice = halaVoice; say.lang = halaVoice.lang; }
       else say.lang = "ar-BH";
       say.rate = 0.95;
       say.onend = () => { if (then) then(); };
-      speechSynthesis.cancel();
       speechSynthesis.speak(say);
     }
 
@@ -339,10 +375,10 @@
     const pick = list => list[Math.floor(Math.random() * list.length)];   // random phrase
 
     const SAY = {
-      greet:   ["هلا والله! شنو تبي تطلب اليوم؟", "حياك الله! شنو بخاطرك؟",
-                "مرحبا الساع! تفضل، شنو تبي؟", "هلا هلا! شنو أجيب لك؟"],
+      greet:   ["تفضل، اشبغيت تطلب؟", "هلا والله! اشبغيت تطلب اليوم؟", "حياك الله! تفضل، شنو بخاطرك؟",
+                "هلا هلا! اشبغيت؟"],
       added:   ["أبشر، ", "تم، ", "من عيوني، ", "حاضر، ", "زين، "],
-      more:    ["تبي شي ثاني؟", "شي ثاني؟", "تآمر على شي ثاني؟", "ودك بشي ثاني؟"],
+      more:    ["بغيت شي ثاني الشيخ؟", "شي ثاني؟", "تآمر على شي ثاني؟", "بغيت شي ثاني؟"],
       notUnderstood: ["سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟", "عفواً، شنو قلت؟"],
       empty:   ["السلة فاضية للحين، شنو تبي تطلب؟", "للحين ما طلبت شي، شنو بخاطرك؟"],
       confirm: ["أأكد لك الطلب؟", "أثبت الطلب؟", "نمشي عليه؟"],
@@ -402,7 +438,7 @@
 
     function stopConversation() {
       convo = false;
-      speechSynthesis.cancel();
+      stopSpeaking();
       const btn = document.getElementById("driveBtn");
       btn.classList.remove("on");
       btn.textContent = "🚗 اطلب مثل الدرايف ثرو";
