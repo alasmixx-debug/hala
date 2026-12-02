@@ -1,46 +1,56 @@
-"""Simple word matching: understands orders WITHOUT AI.
-Used as a backup when the AI is slow or unavailable."""
 import re
 
-# Words people (or the speech recognizer) use for each menu item
-# Word STEMS for each item: a stem matches any ending (ه / ا / ات) and "ال" in front
+# Words (or the start of words) that point to each menu item.
+# Spelling is "normalized" first: أ/إ/آ → ا, ة → ه, ى → ي
 KEYWORDS = {
-    1: ["همبرق", "همبرغ", "هامبرغ", "برجر", "برقر", "برغر", "burger", "همبرقه", "همبركاء", "همبر"],               # Chicken Burger
-    2: ["شاورم", "شوارم", "شورم", "شاورمه", "shawarm", "shawerm"],                   # Chicken Shawarma
-    3: ["جبس", "جييس", "جيبس", "شيبس", "بطاط", "فرايز", "فرايس", "chips", "fries"],    # French Fries
-    4: ["بيبس", "ببسي", "بيبسي", "pepsi", "bebsi", "beeps", "peps"],                 # Pepsi
+    1: ["همبرق", "همبرغ", "هامبرغ", "هبرق", "برجر", "برقر", "برغر", "burger"],
+    2: ["شاورم", "شوارم", "شورم", "shawarm", "shawerm"],
+    3: ["جبس", "جييس", "جيبس", "شيبس", "بطاط", "فرايز", "فرايس", "chips", "fries"],
+    4: ["بيبس", "ببسي", "pepsi", "bebsi", "beeps", "peps"],
+    5: ["جبن", "تشيز", "cheese"],
+    6: ["كاتشب", "كتشب", "كاتشاب", "كتشاب", "ketchup", "catchup", "ketchap"],
 }
 
-NUMBERS = {"واحد": 1, "one": 1, "ثنين": 2, "اثنين": 2, "two": 2,
-           "ثلاث": 3, "ثلاثه": 3, "three": 3}
+NUMBERS = {
+    "واحد": 1, "وحده": 1, "one": 1,
+    "ثنين": 2, "اثنين": 2, "two": 2,
+    "ثلاث": 3, "ثلاثه": 3, "three": 3,
+    "اربع": 4, "اربعه": 4, "four": 4,
+    "خمس": 5, "خمسه": 5, "five": 5,
+}
 
 
-def normalize(text: str) -> str:
+def normalize(text):
     text = text.lower()
-    text = re.sub("[أإآ]", "ا", text)        # all alef forms → ا
-    text = text.replace("ة", "ه")
-    text = re.sub(r"[^\w\s]", " ", text)     # remove punctuation
-    return text
+    text = re.sub("[أإآ]", "ا", text)
+    text = text.replace("ة", "ه").replace("ى", "ي")
+    return re.sub(r"[^\w\s]", " ", text)      # remove punctuation
 
 
-def match_order(text: str, menu: list) -> dict:
-    words = normalize(text).split()
-    qty = {}            # item_id → quantity
-    pending = 1         # a number said before an item, e.g. "ثنين شاورما"
-
-    for word in words:
-        if word.startswith("و") and word[1:] in NUMBERS:   # "وواحد" → "واحد"
+def match_order(text, menu):
+    found = {}          # item_id → qty
+    pending = 1         # the last number heard ("ثنين" → 2)
+    for word in normalize(text).split():
+        if word.startswith("و") and word[1:] in NUMBERS:    # "وواحد" → "واحد"
             word = word[1:]
         if word in NUMBERS:
             pending = NUMBERS[word]
             continue
+        if word.isdigit():                                   # "2" or "٢"
+            pending = min(int(word), 20)
+            continue
+        hit = False
         for item_id, keys in KEYWORDS.items():
-            if any(k in word for k in keys):
-                qty[item_id] = qty.get(item_id, 0) + pending
-                pending = 1
-                break
+            if any(k in word for k in keys):                 # "cheeseburger" → burger + cheese
+                found[item_id] = found.get(item_id, 0) + pending
+                hit = True
+        if hit:
+            pending = 1
 
-    items = [{"item_id": i, "qty": q} for i, q in qty.items()]
-    names = [m["name_ar"] for m in menu if m["id"] in qty]
-    reply = ("تم! ضفت لك " + " و ".join(names) + " 👌") if names else "ما فهمت عليك، عيد مرة ثانية؟"
+    items = [{"item_id": i, "qty": q} for i, q in found.items()]
+    names = [m["name_ar"] for i in found for m in menu if m["id"] == i]
+    if items:
+        reply = "تم! ضفت لك " + " و ".join(names) + " 👌"
+    else:
+        reply = "ما فهمت عليك، عيد مرة ثانية؟"
     return {"items": items, "reply": reply}

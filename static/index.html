@@ -379,14 +379,29 @@
                 "هلا هلا! اشبغيت؟"],
       added:   ["أبشر، ", "تم، ", "من عيوني، ", "حاضر، ", "زين، "],
       more:    ["بغيت شي ثاني الشيخ؟", "شي ثاني؟", "تآمر على شي ثاني؟", "بغيت شي ثاني؟"],
+      askOrder: ["اشبغيت تطلب؟", "شنو بخاطرك؟", "تفضل، شنو أجيب لك؟"],
       notUnderstood: ["سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟", "عفواً، شنو قلت؟"],
       empty:   ["السلة فاضية للحين، شنو تبي تطلب؟", "للحين ما طلبت شي، شنو بخاطرك؟"],
       confirm: ["أأكد لك الطلب؟", "أثبت الطلب؟", "نمشي عليه؟"],
-      change:  ["أوكي، شنو تبي تضيف؟", "ولا يهمك، شنو تبي بعد؟"],
+      change:  ["أوكي، شنو تبي تغير؟", "ولا يهمك، شنو تبي بعد؟"],
+      noThanks: ["ولا يهمك.", "أوكي.", "على راحتك."],
+      removed: ["أوكي، شلت ", "تم، شلت "],
+      notInCart: ["هذا مو موجود في طلبك أصلاً."],
+      salam:   ["وعليكم السلام! حياك الله."],
+      hi:      ["هلا والله، حياك!", "هلا وغلا!"],
+      how:     ["بخير الحمدلله، الله يسلمك!", "تمام الحمدلله، الله يعافيك!"],
+      thanks:  ["العفو، تامر أمر!", "حاضرين الشيخ!"],
       bye:     ["تمام! اكتب اسمك ورقمك وعنوانك واضغط أكد الطلب. بالعافية مقدماً!",
                 "حلو! بس عبي بياناتك تحت واضغط أكد. نورتنا!"],
       error:   ["صار عندي خلل بسيط، جرب مرة ثانية"],
     };
+
+    // Hala suggests extras ONCE each, like a real drive-thru
+    const OFFERS = [
+      { id: "cheese",  need: [1],    add: 5, ask: "تبي جبن زيادة على الهمبرقه؟", qty: () => qtyOf(1) },
+      { id: "ketchup", need: [3],    add: 6, ask: "تبي كاتشب زيادة وي الجبس؟",   qty: () => 1 },
+      { id: "drink",   need: [1, 2], add: 4, ask: "وتبي بيبسي وياه؟",            qty: () => 1 },
+    ];
 
     const NUM_AR = { 1: "واحد", 2: "ثنين", 3: "ثلاث", 4: "أربع", 5: "خمس",
                      6: "ست", 7: "سبع", 8: "ثمان", 9: "تسع", 10: "عشر" };
@@ -408,19 +423,70 @@
       return dinars + " دينار و " + fils + " فلس";
     }
 
+    // "عندنا همبرقه دياي، شاورما دياي ... والإضافات: جبن إضافي و كاتشب إضافي."
+    function menuText() {
+      const mains = MENU.filter(m => m.category !== "Extras").map(m => m.name_ar);
+      const extras = MENU.filter(m => m.category === "Extras").map(m => m.name_ar);
+      let text = "عندنا " + mains.join("، ") + ".";
+      if (extras.length) text += " والإضافات: " + extras.join(" و ") + ".";
+      return text;
+    }
+
+    function qtyOf(itemId) {
+      const line = cart.find(l => l.item_id === itemId);
+      return line ? line.qty : 0;
+    }
+
+    function removeFromCart(itemId, qty) {
+      const line = cart.find(l => l.item_id === itemId);
+      if (!line) return;
+      line.qty -= qty;
+      if (line.qty <= 0) cart = cart.filter(l => l.item_id !== itemId);
+      updateCart();
+    }
+
+    function addItems(lines) {
+      for (const line of lines) {
+        for (let i = 0; i < line.qty; i++) addToCart(line.item_id);
+      }
+    }
+
+    // ---------- Understanding words ----------
+    const FINISH_WORDS = ["بس", "خلاص", "كذا", "يكفي", "done", "nothing", "that's"];   // "that's all"
+    const YES_WORDS    = ["اي", "ايه", "ايوه", "نعم", "اكيد", "اكد", "تمام", "زين", "يلا", "اوكي",
+                          "عطني", "حط", "زيد", "yes", "yeah", "ok", "okay", "sure"];
+    const REMOVE_WORDS = ["شيل", "شيلي", "الغي", "الغ", "بدون", "بلاش", "remove", "cancel", "without"];
+    const PRICE_WORDS  = ["كم", "بكم", "سعر", "السعر", "price", "much"];
+    const MENU_WORDS   = ["منيو", "المنيو", "menu", "عندكم", "شعندكم"];
+
+    // makes Arabic spelling the same: أ/إ/آ → ا, ة → ه, ى → ي
+    function norm(text) {
+      return text.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+    }
+    function wordsOf(text) {
+      return norm(text).replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean);
+    }
+    // index of the first word from the list (also "و" + word), or -1
+    function findWord(text, list) {
+      const L = list.map(norm);
+      return wordsOf(text).findIndex(w => L.includes(w) || (w.startsWith("و") && L.includes(w.slice(1))));
+    }
+    const hasWord = (text, list) => findWord(text, list) >= 0;
+
+    // small talk: returns a friendly answer, or "" if there is none
+    function smallTalk(text) {
+      if (hasWord(text, ["السلام", "سلام"])) return pick(SAY.salam);
+      if (hasWord(text, ["شلونك", "شخبارك", "كيفك", "شلونج", "how"])) return pick(SAY.how);
+      if (hasWord(text, ["شكرا", "مشكور", "مشكوره", "يعطيك", "thanks", "thank"])) return pick(SAY.thanks);
+      if (hasWord(text, ["هلا", "مرحبا", "هاي", "hi", "hello"])) return pick(SAY.hi);
+      return "";
+    }
+
     // ---------- Drive-thru conversation ----------
     let convo = false;        // is the conversation running?
-    let stage = "order";      // "order" = taking items, "confirm" = waiting for yes/no
-
-    const DONE_WORDS = ["لا", "بس", "خلاص", "كذا", "يكفي", "no", "done", "nothing", "that's"];
-    const YES_WORDS  = ["اي", "إي", "ايه", "ايوه", "إيوه", "نعم", "اكيد", "أكيد", "اكد", "أكد",
-                        "تمام", "زين", "يلا", "yes", "yeah", "ok", "okay", "sure"];
-
-    // true if the sentence contains one of the words as a WHOLE word
-    function hasWord(text, list) {
-      const words = text.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/);
-      return words.some(w => list.includes(w) || (w.startsWith("و") && list.includes(w.slice(1))));
-    }
+    let stage = "order";      // "order" | "offer" (waiting yes/no on an extra) | "confirm"
+    let pendingOffer = null;  // the extra Hala just suggested
+    let offered = new Set();  // extras already suggested (only once each)
 
     function toggleConversation() {
       if (convo) stopConversation();
@@ -430,6 +496,8 @@
     function startConversation() {
       convo = true;
       stage = "order";
+      pendingOffer = null;
+      offered = new Set();
       const btn = document.getElementById("driveBtn");
       btn.classList.add("on");
       btn.textContent = "⏹️ وقف المحادثة";
@@ -444,58 +512,157 @@
       btn.textContent = "🚗 اطلب مثل الدرايف ثرو";
     }
 
-    function readBackOrder() {
+    function readBackOrder(prefix = "") {
       if (cart.length === 0) {
-        speak(pick(SAY.empty), startListening);
+        speak(prefix + pick(SAY.empty), startListening);
         return;
       }
       stage = "confirm";
-      speak("طلبك " + itemsText(cart) + ". المجموع " + moneyText(cartTotal()) + ". " + pick(SAY.confirm),
+      speak(prefix + "طلبك " + itemsText(cart) + ". المجموع " + moneyText(cartTotal()) + ". " + pick(SAY.confirm),
             startListening);
     }
 
-    // ---------- Understanding what the customer said ----------
+    // the next extra to suggest, or null
+    function nextOffer() {
+      for (const o of OFFERS) {
+        if (offered.has(o.id)) continue;
+        if (o.need.some(id => qtyOf(id) > 0) && qtyOf(o.add) === 0) {
+          offered.add(o.id);
+          return o;
+        }
+      }
+      return null;
+    }
+
+    // Hala answers. If something changed, she suggests an extra or asks "anything else?"
+    function respond(text, changed) {
+      if (!convo) { speak(text); return; }
+      if (changed) {
+        const offer = nextOffer();
+        if (offer) {
+          pendingOffer = offer;
+          stage = "offer";
+          speak(text + ". " + offer.ask, startListening);
+          return;
+        }
+        speak(text + ". " + pick(SAY.more), startListening);
+        return;
+      }
+      speak(text, startListening);
+    }
+
+    // ---------- The brain: what did the customer say? ----------
     async function handleVoiceText(text) {
       if (!text || !text.trim()) return;
+      document.getElementById("typedOrder").value = "";
 
-      // Conversation: waiting for yes / no on the final order
+      // 1. Waiting for yes / no on the final order
       if (convo && stage === "confirm") {
+        stage = "order";
         if (hasWord(text, YES_WORDS)) {
           stopConversation();
           showCheckout();
           speak(pick(SAY.bye));
-        } else {
-          stage = "order";
+          return;
+        }
+        if (hasWord(text, ["لا", "no"]) && wordsOf(text).length <= 2) {   // just "لا" → ask what to change
           speak(pick(SAY.change), startListening);
+          return;
+        }
+        // otherwise ("لا، شيل البيبسي") → continue below and handle it
+      }
+
+      // 2. Waiting for yes / no on an extra Hala suggested
+      if (convo && stage === "offer" && pendingOffer) {
+        const offer = pendingOffer;
+        pendingOffer = null;
+        stage = "order";
+        if (hasWord(text, YES_WORDS) && !hasWord(text, ["لا", "no"])) {     // "إي" → add the extra
+          const line = { item_id: offer.add, qty: offer.qty() };
+          addItems([line]);
+          respond(pick(SAY.added) + itemsText([line]), true);
+          return;
+        }
+        if (hasWord(text, ["لا", "no"]) && wordsOf(text).length <= 2 && !hasWord(text, FINISH_WORDS)) {
+          speak(pick(SAY.noThanks) + " " + pick(SAY.more), startListening);   // just "لا"
+          return;
+        }
+        // anything else ("لا بس", "لا، عطني جبس", "بدون بيبسي") → handled below like normal
+      }
+
+      // 3. Removing: "شيل البيبسي" / "همبرقه بدون جبن"
+      const cut = findWord(text, REMOVE_WORDS);
+      if (cut >= 0) {
+        const words = wordsOf(text);
+        const before = words.slice(0, cut).join(" ");
+        const after = words.slice(cut + 1).join(" ");
+        const toAdd = before ? await understand(before) : [];
+        const toRemove = after ? await understand(after) : [];
+        if (toAdd === null || toRemove === null) { respond(pick(SAY.error), false); return; }
+
+        addItems(toAdd);
+        for (const o of OFFERS) {                  // "بدون جبن" → don't offer cheese later
+          if (toRemove.some(l => l.item_id === o.add)) offered.add(o.id);
+        }
+        // "همبرقه بدون جبن" = a new burger WITHOUT cheese → nothing is removed.
+        // "شيل البيبسي" / "بدون بيبسي" alone = take it out of the order.
+        const removed = toAdd.length ? [] : toRemove.filter(l => qtyOf(l.item_id) > 0);
+        removed.forEach(l => removeFromCart(l.item_id, l.qty));
+
+        let msg = "";
+        if (toAdd.length) msg += pick(SAY.added) + itemsText(toAdd);
+        if (removed.length) msg += (msg ? "، و" : "") + pick(SAY.removed) + itemsText(removed);
+        else if (toAdd.length && toRemove.length) msg += " بدون " + itemsText(toRemove);
+        else if (toRemove.length) msg += pick(SAY.notInCart);
+        if (!msg) { respond(pick(SAY.notUnderstood), false); return; }
+        respond(msg, toAdd.length > 0 || removed.length > 0);
+        return;
+      }
+
+      // 4. Price question: "بكم الهمبرقه؟"
+      if (hasWord(text, PRICE_WORDS)) {
+        const items = await understand(text);
+        if (items && items.length) {
+          const prices = items.map(l => {
+            const item = MENU.find(m => m.id === l.item_id);
+            return item.name_ar + " بـ " + moneyText(item.price);
+          });
+          respond(prices.join("، و ") + ". " + pick(SAY.askOrder), false);
+        } else {
+          respond("عن أي شي تسأل؟ " + menuText(), false);
         }
         return;
       }
 
-      // Conversation: customer says they're finished ("لا بس" / "خلاص")
-      if (convo && hasWord(text, DONE_WORDS)) {
-        await addFromText(text);           // "لا بس جبس" → still add the fries
-        readBackOrder();
+      // 5. Menu question: "شعندكم؟"
+      if (hasWord(text, MENU_WORDS)) {
+        respond(menuText() + " " + pick(SAY.askOrder), false);
         return;
       }
 
-      // Normal: add what they said, then reply
-      const result = await addFromText(text);
-      let reply;
-      if (result === null) reply = pick(SAY.error);
-      else if (result.length === 0) reply = pick(SAY.notUnderstood);
-      else reply = pick(SAY.added) + itemsText(result);
+      // 6. Normal: small talk and/or ordering
+      const chat = smallTalk(text);
+      const onlyChat = chat && wordsOf(text).length <= 3;    // "شلونك؟" → no need to search items
+      const items = onlyChat ? [] : await understand(text);
+      if (items === null) { respond(pick(SAY.error), false); return; }
+      addItems(items);
+      const prefix = chat ? chat + " " : "";
 
-      if (convo) {
-        // only ask "anything else?" when something was actually added
-        speak(result && result.length ? reply + ". " + pick(SAY.more) : reply, startListening);
-      } else {
-        speak(reply);
+      // "لا بس" / "خلاص" / just "لا" → the order is finished, read it back
+      // (but "لا، عطني جبس" is NOT finished: it has an item and no "بس/خلاص")
+      const finished = hasWord(text, FINISH_WORDS) || (hasWord(text, ["لا", "no"]) && items.length === 0);
+      if (convo && finished) {
+        readBackOrder(prefix);
+        return;
       }
+      if (items.length) respond(prefix + pick(SAY.added) + itemsText(items), true);
+      else if (chat) respond(prefix + pick(SAY.askOrder), false);
+      else respond(pick(SAY.notUnderstood), false);
     }
 
-    // Sends the text to the backend, adds items to the cart.
-    // Returns the items added ([] = understood nothing, null = error)
-    async function addFromText(text) {
+    // Asks the backend which items are in the sentence (does NOT add them).
+    // Returns [{item_id, qty}] ([] = nothing understood, null = error)
+    async function understand(text) {
       const heard = document.getElementById("heard");
       heard.textContent = "«" + text + "» ...جاري الفهم";
       try {
@@ -506,9 +673,6 @@
         });
         if (!response.ok) throw new Error("server error");
         const result = await response.json();
-        for (const line of result.items) {
-          for (let i = 0; i < line.qty; i++) addToCart(line.item_id);
-        }
         return result.items;
       } catch (error) {
         return null;

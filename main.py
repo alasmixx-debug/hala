@@ -1,3 +1,5 @@
+import time
+import json
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
@@ -15,6 +17,8 @@ MENU = [
     {"id": 2, "name_ar": "شاورما دياي", "name_en": "Chicken Shawarma", "price": 0.700, "category": "Sandwiches"},
     {"id": 3, "name_ar": "جبس", "name_en": "French Fries", "price": 0.500, "category": "Sides"},
     {"id": 4, "name_ar": "بيبسي", "name_en": "Pepsi", "price": 0.300, "category": "Drinks"},
+    {"id": 5, "name_ar": "جبن إضافي", "name_en": "Extra Cheese", "price": 0.200, "category": "Extras"},
+    {"id": 6, "name_ar": "كاتشب إضافي", "name_en": "Extra Ketchup", "price": 0.100, "category": "Extras"},
 ]
 
 STATUSES = ["received", "preparing", "out_for_delivery", "delivered", "cancelled"]
@@ -136,6 +140,7 @@ def update_status(order_id: int, body: StatusUpdate):
 # ---------- Voice: understanding ----------
 @app.post("/voice/understand")
 def voice_understand(body: VoiceText):
+    start = time.time()
     result = match_order(body.text, MENU)          # 1st: fast keywords
     source = "keywords"
     if not result["items"]:
@@ -151,7 +156,23 @@ def voice_understand(body: VoiceText):
         qty = int(line.get("qty", 1))
         if item is not None and 1 <= qty <= 20:
             items.append({"item_id": item["id"], "qty": qty})
+    if not items:
+        source = "none"                           # nothing understood
+
+    ms = int((time.time() - start) * 1000)        # how long it took
+    with get_connection() as conn:                # saved for the report / analysis
+        conn.execute(
+            "INSERT INTO voice_logs (heard, items, source, ms) VALUES (?, ?, ?, ?)",
+            (body.text, json.dumps(items), source, ms),
+        )
     return {"heard": body.text, "items": items, "reply": result.get("reply", ""), "source": source}
+
+
+@app.get("/voice/logs")
+def voice_logs():
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM voice_logs ORDER BY id DESC LIMIT 200").fetchall()
+    return [dict(r) for r in rows]
 
 
 # ---------- Voice: speaking (Gemini AI voice) ----------
