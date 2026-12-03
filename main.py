@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from database import create_tables, get_connection
-from ai import understand_order, make_speech
+from ai import understand_order, make_speech, warm_up
 from matcher import match_order
 
 app = FastAPI()
@@ -40,6 +40,9 @@ class StatusUpdate(BaseModel):
 
 class VoiceText(BaseModel):
     text: str = Field(min_length=1, max_length=500)
+
+class WarmUp(BaseModel):
+    phrases: list[str] = Field(max_length=200)
 
 class SpeakText(BaseModel):
     text: str = Field(min_length=1, max_length=300)
@@ -184,3 +187,9 @@ def voice_speak(body: SpeakText):
         print("TTS unavailable:", e)
         raise HTTPException(status_code=503, detail="AI voice not available")
     return Response(content=audio, media_type="audio/wav")
+
+
+@app.post("/voice/warmup")
+def voice_warmup(body: WarmUp):
+    phrases = [p for p in body.phrases if 0 < len(p) <= 300]
+    return {"to_prepare": warm_up(phrases)}

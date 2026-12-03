@@ -2,6 +2,8 @@ import os
 import json
 import time
 import struct
+import hashlib
+import threading
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -62,10 +64,22 @@ tts_client = genai.Client(
 TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 HALA_VOICE = os.getenv("HALA_VOICE", "Fola")      # the voice from AI Studio
 speech_cache = {}                                 # sentence already said → instant
+CACHE_DIR = "tts_cache"                           # sentences saved on disk, kept after restart
+os.makedirs(CACHE_DIR, exist_ok=True)
+
+
+def cache_path(text):
+    name = hashlib.sha1(f"{TTS_MODEL}|{HALA_VOICE}|{text}".encode("utf-8")).hexdigest()
+    return os.path.join(CACHE_DIR, name + ".wav")
 
 
 def make_speech(text, voice=None):
     if text in speech_cache:
+        return speech_cache[text]
+    path = cache_path(text)
+    if os.path.exists(path):                      # made before → read it from disk
+        with open(path, "rb") as f:
+            speech_cache[text] = f.read()
         return speech_cache[text]
 
     response = tts_client.models.generate_content(
@@ -94,7 +108,36 @@ def make_speech(text, voice=None):
 
     wav = bytes(audio) if "wav" in mime_type else to_wav(bytes(audio), mime_type)
     speech_cache[text] = wav
+    with open(path, "wb") as f:                   # keep it for next time
+        f.write(wav)
     return wav
+
+
+# ---------- Warm-up: prepare common sentences in the background ----------
+warming = threading.Lock()
+
+def warm_up(phrases):
+    """Makes the audio for sentences that are not saved yet, slowly, in the background,
+    so the free API limit is not hit. Only one warm-up runs at a time."""
+    todo = [p for p in phrases if p not in speech_cache and not os.path.exists(cache_path(p))]
+    if not todo or not warming.acquire(blocking=False):
+        return len(todo)
+
+    def run():
+        try:
+            for i, phrase in enumerate(todo):
+                try:
+                    make_speech(phrase)
+                    print(f"Voice warm-up {i + 1}/{len(todo)}: {phrase}")
+                    time.sleep(3)                 # gentle on the free limit
+                except Exception as e:
+                    print("Voice warm-up paused:", e)
+                    time.sleep(30)
+        finally:
+            warming.release()
+
+    threading.Thread(target=run, daemon=True).start()
+    return len(todo)
 
 
 def to_wav(pcm, mime_type):

@@ -336,6 +336,7 @@
       MENU = await response.json();
       renderCats();
       renderMenu();
+      warmUpVoice();
     }
 
     function renderCats() {
@@ -594,46 +595,83 @@
 
     // ---------- Voice: speaking ----------
     // Hala says something. When she finishes, "then" runs (e.g. start listening again).
-    // 1st choice: Gemini AI voice (Fola). Backup: browser voice.
+    // To be fast, the reply is cut into sentences. All sentences are requested at the
+    // same time, and the first one plays as soon as it is ready while the rest load.
+    // Sentences said before are kept, so they play instantly. Backup: browser voice.
     let currentAudio = null;
+    let stopCurrent = null;                    // ends the sentence that is playing
     let speakId = 0;                           // stops old replies from playing late
+    const voiceCache = new Map();              // sentence → audio (already downloaded)
 
     function stopSpeaking() {
       speakId++;
       speechSynthesis.cancel();
       if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      if (stopCurrent) { stopCurrent(); stopCurrent = null; }
+    }
+
+    const cleanText = text => text.replace(/[^\p{L}\p{N}\s!؟?،.]/gu, "").trim();   // remove emojis
+    const sentences = text => cleanText(text).split(/(?<=[.!؟?])\s+/).map(s => s.trim()).filter(Boolean);
+
+    // Gets one sentence in Fola's voice. Returns an audio URL, or null if it failed.
+    function fetchVoice(sentence) {
+      if (voiceCache.has(sentence)) return voiceCache.get(sentence);
+      const job = (async () => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 9000);          // max 9 seconds wait
+        try {
+          const response = await fetch("/voice/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: sentence }),
+            signal: ctrl.signal,
+          });
+          if (!response.ok) throw new Error("AI voice failed");
+          return URL.createObjectURL(await response.blob());
+        } catch (error) {
+          voiceCache.delete(sentence);                               // try again next time
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      })();
+      voiceCache.set(sentence, job);
+      return job;
+    }
+
+    // Plays one audio. Resolves true when it ends, false if it was stopped or failed.
+    function playUrl(url) {
+      return new Promise(resolve => {
+        currentAudio = new Audio(url);
+        stopCurrent = () => resolve(false);
+        currentAudio.onended = () => resolve(true);
+        currentAudio.onerror = () => resolve(false);
+        currentAudio.play().catch(() => resolve(false));
+      });
     }
 
     async function speak(text, then) {
       document.getElementById("halaSays").textContent = text;
-      if (convo) setVoiceState("speaking");
-      const clean = text.replace(/[^\p{L}\p{N}\s!؟?،.]/gu, "");   // remove emojis
       stopSpeaking();
       const myId = speakId;
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 9000);          // max 9 seconds wait
-        const response = await fetch("/voice/speak", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: clean }),
-          signal: ctrl.signal,
-        });
-        clearTimeout(timer);
-        if (!response.ok) throw new Error("AI voice failed");
-        const url = URL.createObjectURL(await response.blob());
+      const parts = sentences(text);
+      if (convo) setVoiceState("thinking");
+      const jobs = parts.map(fetchVoice);                           // all start now, together
+      for (let i = 0; i < parts.length; i++) {
+        const url = await jobs[i];
         if (myId !== speakId) return;                               // user stopped meanwhile
-        currentAudio = new Audio(url);
-        currentAudio.onended = () => { URL.revokeObjectURL(url); if (then) then(); };
-        await currentAudio.play();
-      } catch (error) {
+        if (!url) { browserSpeak(parts.slice(i).join(" "), then); return; }   // backup voice
+        if (convo) setVoiceState("speaking");
+        const ok = await playUrl(url);
         if (myId !== speakId) return;
-        browserSpeak(clean, then);                                  // backup voice
+        if (!ok) { browserSpeak(parts.slice(i).join(" "), then); return; }
       }
+      if (then) then();
     }
 
     function browserSpeak(clean, then) {
       if (!window.speechSynthesis) { if (then) then(); return; }
+      if (convo) setVoiceState("speaking");
       const say = new SpeechSynthesisUtterance(clean);
       if (halaVoice) { say.voice = halaVoice; say.lang = halaVoice.lang; }
       else say.lang = "ar-BH";
@@ -642,7 +680,26 @@
       speechSynthesis.speak(say);
     }
 
+    // Asks the server to prepare Hala's common sentences in the background, once.
+    // After that they are saved on the laptop (tts_cache folder) and play instantly.
+    function warmUpVoice() {
+      const fixed = [...SAY.greet, ...SAY.more, ...SAY.askOrder, ...SAY.notUnderstood, ...SAY.empty,
+                     ...SAY.confirm, ...SAY.change, ...SAY.noThanks, ...SAY.salam, ...SAY.how,
+                     ...SAY.thanks, ...SAY.bye, ...SAY.error, ...SAY.added, ...OFFERS.map(o => o.ask)];
+      const items = MENU.flatMap(m => [1, 2, 3].map(q => itemsText([{ item_id: m.id, qty: q }]) + "."));
+      const phrases = [...new Set([...fixed, ...items].flatMap(sentences))];
+      fetch("/voice/warmup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phrases }),
+      }).catch(() => {});
+    }
+
     // ---------- Voice: hearing ----------
+    // Hala answers as soon as you stop talking for a moment (she doesn't wait
+    // for the browser, which can take 2 seconds to decide you finished).
+    const SILENCE_MS = 1000;
+
     function startListening() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       const heard = document.getElementById("heard");
@@ -656,31 +713,51 @@
       const rec = new SpeechRecognition();
       rec.lang = "ar-BH";
       rec.interimResults = true;
-      let gotFinal = false;
+      let done = false;
+      let lastText = "";
+      let silence = null;
       setVoiceState("listening");
       heard.textContent = "";
+
+      // called once: when the sentence is final, or after a short silence
+      function finish(text) {
+        if (done) return;
+        done = true;
+        clearTimeout(silence);
+        try { rec.stop(); } catch (e) {}
+        text = (text || "").trim();
+        if (!text) {                                   // heard nothing useful
+          setVoiceState("idle");
+          heard.textContent = "ما سمعت شي، اضغط 🎤 تكلم وعيدها";
+          return;
+        }
+        heard.textContent = "«" + text + "»";
+        setVoiceState("thinking");
+        handleVoiceText(text).catch(() => speak(pick(SAY.error), startListening));
+      }
 
       rec.onresult = (event) => {
         let text = "";
         for (const result of event.results) text += result[0].transcript;
-        heard.textContent = "«" + text + "»";
+        text = text.trim();
+        if (text) { lastText = text; heard.textContent = "«" + text + "»"; }
+        clearTimeout(silence);
         const last = event.results[event.results.length - 1];
-        if (last.isFinal) {
-          gotFinal = true;
-          setVoiceState("thinking");
-          handleVoiceText(text);
-        }
+        if (last.isFinal) finish(text || lastText);
+        else if (text) silence = setTimeout(() => finish(lastText), SILENCE_MS);
       };
 
       rec.onerror = (event) => {
+        if (done) return;
+        done = true;
+        clearTimeout(silence);
+        setVoiceState("idle");
         heard.textContent = event.error === "no-speech"
           ? "ما سمعت شي، اضغط 🎤 تكلم وكمل"
           : "ما سمعتك زين (" + event.error + ")، اضغط 🎤 تكلم وجرب مرة ثانية";
       };
 
-      rec.onend = () => {
-        if (convo && !gotFinal) setVoiceState("idle");     // nothing heard → show the 🎤 button
-      };
+      rec.onend = () => finish(lastText);              // browser stopped: use what we have
 
       rec.start();
     }
@@ -691,7 +768,7 @@
     const SAY = {
       greet:   ["تفضل، اشبغيت تطلب؟", "هلا والله! اشبغيت تطلب اليوم؟", "حياك الله! تفضل، شنو بخاطرك؟",
                 "هلا هلا! اشبغيت؟"],
-      added:   ["أبشر، ", "تم، ", "من عيوني، ", "حاضر، ", "زين، "],
+      added:   ["أبشر! ", "تم! ", "من عيوني! ", "حاضر! ", "زين! "],
       more:    ["بغيت شي ثاني الشيخ؟", "شي ثاني؟", "تآمر على شي ثاني؟", "بغيت شي ثاني؟"],
       askOrder: ["اشبغيت تطلب؟", "شنو بخاطرك؟", "تفضل، شنو أجيب لك؟"],
       notUnderstood: ["سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟", "عفواً، شنو قلت؟"],
@@ -699,7 +776,7 @@
       confirm: ["أأكد لك الطلب؟", "أثبت الطلب؟", "نمشي عليه؟"],
       change:  ["أوكي، شنو تبي تغير؟", "ولا يهمك، شنو تبي بعد؟"],
       noThanks: ["ولا يهمك.", "أوكي.", "على راحتك."],
-      removed: ["أوكي، شلت ", "تم، شلت "],
+      removed: ["أوكي! شلت ", "تم! شلت "],
       notInCart: ["هذا مو موجود في طلبك أصلاً."],
       salam:   ["وعليكم السلام! حياك الله."],
       hi:      ["هلا والله، حياك!", "هلا وغلا!"],

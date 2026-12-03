@@ -3,3 +3,4 @@ __pycache__/
 hala.db
 
 .env
+tts_cache/
