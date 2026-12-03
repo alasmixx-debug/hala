@@ -192,6 +192,9 @@
     .panel-btns button { flex: 1; padding: 13px; border-radius: 16px; font-weight: 700; font-size: 16px; }
     #againBtn { background: var(--saffron); color: var(--date); }
     #endBtn { background: rgba(255,255,255,.12); color: #fff; }
+    .who { text-align: center; margin-top: 10px; }
+    #genderBtn, #langBtn { background: none; color: #d9c7b5; font-size: 13px; padding: 4px 10px; border-radius: 999px;
+                 border: 1px dashed rgba(255,255,255,.25); }
     [data-state="speaking"] #againBtn, [data-state="listening"] #againBtn, [data-state="thinking"] #againBtn { display: none; }
 
     @media (prefers-reduced-motion: reduce) {
@@ -308,6 +311,10 @@
         <button id="againBtn" onclick="startListening()">🎤 تكلم</button>
         <button id="endBtn" onclick="stopConversation()">خلاص، سكّر</button>
       </div>
+      <div class="who">
+        <button id="langBtn" onclick="toggleLang()" title="Arabic / English">🌐 عربي</button>
+        <button id="genderBtn" onclick="toggleCustomer()" title="اضغط إذا هلا غلطت">🎧 أسمع صوتك…</button>
+      </div>
     </div>
   </div>
 
@@ -336,7 +343,6 @@
       MENU = await response.json();
       renderCats();
       renderMenu();
-      warmUpVoice();
     }
 
     function renderCats() {
@@ -577,95 +583,275 @@
       document.getElementById("voiceStatus").textContent = STATUS_LABEL[state];
     }
 
-    // ---------- Voice: speaking ----------
-    // Hala says something. When she finishes, "then" runs (e.g. start listening again).
-    // To be fast, the reply is cut into sentences. All sentences are requested at the
-    // same time, and the first one plays as soon as it is ready while the rest load.
-    // Sentences said before are kept, so they play instantly. Only Fola speaks:
-    // if a sentence is slow, Hala waits for it (the text is already on screen).
-    let currentAudio = null;
-    let stopCurrent = null;                    // ends the sentence that is playing
-    let speakId = 0;                           // stops old replies from playing late
-    const voiceCache = new Map();              // sentence → audio (already downloaded)
+    // ---------- Talking to a man or a woman ----------
+    // Hala listens to the pitch of the customer's voice (women usually speak above ~165 Hz)
+    // and switches to the feminine Bahraini forms: "اشبغيت تطلب؟" → "اشبغيتي تطلبين؟", "طلبك" → "طلبج".
+    // Until she knows, she greets in the polite plural ("حياكم").
+    const FEMALE = [
+      ["تفضل، اشبغيت تطلب؟", "تفضلي، اشبغيتي تطلبين؟"],
+      ["هلا والله! اشبغيت تطلب اليوم؟", "هلا والله! اشبغيتي تطلبين اليوم؟"],
+      ["حياك الله! شنو بخاطرك؟", "حياج الله! شنو بخاطرج؟"],
+      ["وعليكم السلام! حياك الله.", "وعليكم السلام! حياج الله."],
+      ["هلا والله، حياك!", "هلا والله، حياج!"],
+      ["بخير الحمدلله، الله يسلمك!", "بخير الحمدلله، الله يسلمج!"],
+      ["العفو، تامر أمر!", "العفو، تامرين أمر!"],
+      ["أبشر!", "أبشري!"],
+      ["بغيت شي ثاني الشيخ؟", "بغيتي شي ثاني الشيخة؟"],
+      ["تآمر على شي ثاني؟", "تآمرين على شي ثاني؟"],
+      ["اشبغيت تطلب؟", "اشبغيتي تطلبين؟"],
+      ["شنو بخاطرك؟", "شنو بخاطرج؟"],
+      ["سمحلي ما فهمت عليك، عيدها؟", "سمحيلي ما فهمت عليج، عيديها؟"],
+      ["ما لقطتها زين، ممكن تعيد؟", "ما لقطتها زين، ممكن تعيدين؟"],
+      ["للحين ما طلبت شي، شنو بخاطرك؟", "للحين ما طلبتي شي، شنو بخاطرج؟"],
+      ["صار عندي خلل بسيط، جرب مرة ثانية.", "صار عندي خلل بسيط، جربي مرة ثانية."],
+      ["تبي جبن زيادة على الهمبرقه؟", "تبين جبن زيادة على الهمبرقه؟"],
+      ["تبي كاتشب زيادة وي الجبس؟", "تبين كاتشب زيادة وي الجبس؟"],
+      ["وتبي بيبسي وياه؟", "وتبين بيبسي وياه؟"],
+      ["أوكي، شنو تبي تغير؟", "أوكي، شنو تبين تغيرين؟"],
+      ["ولا يهمك، شنو تبي بعد؟", "ولا يهمج، شنو تبين بعد؟"],
+      ["ولا يهمك.", "ولا يهمج."],
+      ["على راحتك.", "على راحتج."],
+      ["هذا مو موجود في طلبك أصلاً.", "هذا مو موجود في طلبج أصلاً."],
+      ["تمام! عبي اسمك ورقمك وعنوانك واضغط أكد الطلب.", "تمام! عبي اسمج ورقمج وعنوانج واضغطي أكد الطلب."],
+      ["طلبك", "طلبج"],
+      ["عن أي شي تسأل؟", "عن أي شي تسألين؟"],
+    ].sort((a, b) => b[0].length - a[0].length);      // longest sentences first
+
+    let customer = null;          // null = not known yet, "m" = man, "f" = woman
+    let pitches = [];             // voice pitch samples (Hz) heard in this conversation
+
+    function forCustomer(text) {
+      if (customer !== "f" || lang === "en") return text;
+      for (const [m, f] of FEMALE) text = text.split(m).join(f);
+      return text;
+    }
+
+    function setCustomer(g, hz) {
+      customer = g;
+      const btn = document.getElementById("genderBtn");
+      const pitch = hz ? " · " + Math.round(hz) + "Hz" : "";
+      btn.textContent = g === "f" ? "👩 أكلم: بنت" + pitch : g === "m" ? "👨 أكلم: رجال" + pitch : "🎧 أسمع صوتك…";
+    }
+
+    function toggleCustomer() {            // tap the chip if Hala guessed wrong
+      setCustomer(customer === "f" ? "m" : "f");
+      customer_locked = true;
+    }
+    let customer_locked = false;
+
+    // --- measuring the pitch of the voice from the microphone ---
+    let micAnalyser = null, micBuffer = null, pitchTimer = null;
+
+    async function openMic() {
+      if (micAnalyser || !navigator.mediaDevices) return;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+        unlockAudio();
+        const source = audioCtx.createMediaStreamSource(stream);
+        micAnalyser = audioCtx.createAnalyser();
+        micAnalyser.fftSize = 2048;
+        micBuffer = new Float32Array(micAnalyser.fftSize);
+        source.connect(micAnalyser);                     // (not connected to the speakers)
+      } catch (error) {
+        micAnalyser = null;                              // no mic access: Hala just uses the default
+      }
+    }
+
+    // pitch of one short piece of sound in Hz, or 0 if it is silence / not a voice
+    function detectPitch(buf, rate) {
+      let energy = 0;
+      for (const v of buf) energy += v * v;
+      if (Math.sqrt(energy / buf.length) < 0.01) return 0;            // too quiet
+      const minLag = Math.floor(rate / 400), maxLag = Math.floor(rate / 70);
+      const corr = new Float32Array(maxLag + 2);
+      let best = 0;
+      for (let lag = minLag; lag <= maxLag + 1; lag++) {
+        let sum = 0;
+        for (let i = 0; i < buf.length - lag; i++) sum += buf[i] * buf[i + lag];
+        corr[lag] = sum;
+        if (sum > best) best = sum;
+      }
+      if (best / energy < 0.4) return 0;                               // not a clear voice
+      for (let lag = minLag + 1; lag <= maxLag; lag++) {               // first strong peak = real pitch
+        if (corr[lag] >= 0.85 * best && corr[lag] >= corr[lag - 1] && corr[lag] >= corr[lag + 1]) return rate / lag;
+      }
+      return 0;
+    }
+
+    function startPitch() {
+      clearInterval(pitchTimer);
+      if (!micAnalyser) return;
+      pitchTimer = setInterval(() => {
+        micAnalyser.getFloatTimeDomainData(micBuffer);
+        const hz = detectPitch(micBuffer, audioCtx.sampleRate);
+        if (hz) pitches.push(hz);
+      }, 60);
+    }
+
+    function stopPitch() {
+      clearInterval(pitchTimer);
+      if (customer_locked) return;
+      if (pitches.length < 6) {                                         // not enough voice heard
+        if (customer === null) document.getElementById("genderBtn").textContent =
+          micAnalyser ? "🎧 ما قدرت أقيس صوتك، تكلم أوضح" : "🎤 المايك ما يسمح أقيس الصوت";
+        return;
+      }
+      const sorted = [...pitches].sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)];
+      setCustomer(median > 165 ? "f" : "m", median);
+      console.log("Customer voice ≈", Math.round(median), "Hz →", customer === "f" ? "woman" : "man");
+    }
+
+    // ---------- Voice: Hala's sound library (Fola, recorded once, free and instant) ----------
+    // Every line below was generated ONCE in Google AI Studio with the Fola voice and saved
+    // as static/voice/001.mp3, 002.mp3 ... in this exact order. Hala builds each reply
+    // from these pieces, like a real drive-thru or airport announcement.
+    const VOICE_LINES = [
+      // Batch 1: greetings and small talk
+      "تفضل، اشبغيت تطلب؟", "هلا والله! اشبغيت تطلب اليوم؟", "حياك الله! شنو بخاطرك؟",
+      "وعليكم السلام! حياك الله.", "هلا والله، حياك!", "بخير الحمدلله، الله يسلمك!", "العفو، تامر أمر!",
+      "أبشر!", "تم!", "من عيوني!", "حاضر!",
+      "بغيت شي ثاني الشيخ؟", "شي ثاني؟", "تآمر على شي ثاني؟", "اشبغيت تطلب؟", "شنو بخاطرك؟",
+      "سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟", "للحين ما طلبت شي، شنو بخاطرك؟",
+      "صار عندي خلل بسيط، جرب مرة ثانية.",
+      // Batch 2: offers, confirming, changing
+      "تبي جبن زيادة على الهمبرقه؟", "تبي كاتشب زيادة وي الجبس؟", "وتبي بيبسي وياه؟",
+      "أثبت الطلب؟", "نمشي عليه؟", "أوكي، شنو تبي تغير؟", "ولا يهمك، شنو تبي بعد؟",
+      "ولا يهمك.", "على راحتك.", "أوكي، شلت", "هذا مو موجود في طلبك أصلاً.", "بدون",
+      "تمام! عبي اسمك ورقمك وعنوانك واضغط أكد الطلب.", "بالعافية مقدماً!",
+      "طلبك", "المجموع", "سعره", "عندنا", "والإضافات", "عن أي شي تسأل؟",
+      // Batch 3: menu items and numbers
+      "همبرقه دياي", "شاورما دياي", "جبس", "بيبسي", "جبن إضافي", "كاتشب إضافي",
+      "و همبرقه دياي", "و شاورما دياي", "و جبس", "و بيبسي", "و جبن إضافي", "و كاتشب إضافي",
+      "ثنين", "ثلاث", "أربع", "خمس", "ست", "سبع", "ثمان", "تسع", "عشر",
+      "و ثنين", "و ثلاث", "و أربع", "و خمس", "و ست", "و سبع", "و ثمان", "و تسع", "و عشر",
+      // Batch 4: dinars
+      "دينار", "دينارين", "ثلاث دنانير", "أربع دنانير", "خمس دنانير", "ست دنانير", "سبع دنانير",
+      "ثمان دنانير", "تسع دنانير", "عشر دنانير", "إحدعش دينار", "اثنعش دينار", "ثلاثطعش دينار",
+      "أربعطعش دينار", "خمسطعش دينار", "سطعش دينار", "سبعطعش دينار", "ثمنطعش دينار",
+      "تسعطعش دينار", "عشرين دينار",
+      // Batch 5: fils
+      "مية فلس", "ميتين فلس", "ثلاث مية فلس", "أربع مية فلس", "خمس مية فلس",
+      "ست مية فلس", "سبع مية فلس", "ثمان مية فلس", "تسع مية فلس",
+      "و مية فلس", "و ميتين فلس", "و ثلاث مية فلس", "و أربع مية فلس", "و خمس مية فلس",
+      "و ست مية فلس", "و سبع مية فلس", "و ثمان مية فلس", "و تسع مية فلس",
+      // Batch 6: talking to a woman, and polite plural greetings (before Hala knows)
+      "تفضلي، اشبغيتي تطلبين؟", "هلا والله! اشبغيتي تطلبين اليوم؟", "حياج الله! شنو بخاطرج؟",
+      "وعليكم السلام! حياج الله.", "هلا والله، حياج!", "بخير الحمدلله، الله يسلمج!", "العفو، تامرين أمر!",
+      "أبشري!", "بغيتي شي ثاني الشيخة؟", "تآمرين على شي ثاني؟", "اشبغيتي تطلبين؟", "شنو بخاطرج؟",
+      "سمحيلي ما فهمت عليج، عيديها؟", "ما لقطتها زين، ممكن تعيدين؟", "للحين ما طلبتي شي، شنو بخاطرج؟",
+      "صار عندي خلل بسيط، جربي مرة ثانية.", "تبين جبن زيادة على الهمبرقه؟", "تبين كاتشب زيادة وي الجبس؟",
+      "وتبين بيبسي وياه؟", "أوكي، شنو تبين تغيرين؟", "ولا يهمج، شنو تبين بعد؟", "ولا يهمج.", "على راحتج.",
+      "هذا مو موجود في طلبج أصلاً.", "تمام! عبي اسمج ورقمج وعنوانج واضغطي أكد الطلب.", "طلبج",
+      "عن أي شي تسألين؟",
+      "هلا والله! حياكم الله، شنو بخاطركم؟", "تفضلوا، اشبغيتوا تطلبون؟",
+      // Batch 7: English sentences
+      "Hi, welcome to Hala! What can I get you?", "Hello! What would you like today?",
+      "Wa alaikum assalam! Welcome.", "Hi there, welcome!", "I'm great, thank you!", "You're welcome!",
+      "Sure!", "Done!", "Got it!", "Of course!", "Anything else?", "Would you like anything else?",
+      "What would you like to order?", "Sorry, I didn't catch that, could you say it again?",
+      "You haven't ordered anything yet, what would you like?", "Sorry, something went wrong, please try again.",
+      "Would you like extra cheese on your burger?", "Would you like extra ketchup with your fries?",
+      "Would you like a Pepsi with that?", "Shall I confirm your order?", "Is that everything?",
+      "Okay, what would you like to change?", "No problem.", "Sure, no worries.", "Okay, I removed",
+      "That's not in your order.", "without",
+      "Great! Please fill in your name, phone and address, then press confirm.", "Enjoy your meal!",
+      "Your order is", "The total is", "costs", "We have", "and for extras", "Which item would you like the price of?",
+      // Batch 8: English items and numbers
+      "Chicken Burger", "Chicken Shawarma", "French Fries", "Pepsi", "Extra Cheese", "Extra Ketchup",
+      "and Chicken Burger", "and Chicken Shawarma", "and French Fries", "and Pepsi", "and Extra Cheese", "and Extra Ketchup",
+      "Chicken Burgers", "Chicken Shawarmas", "Pepsis",
+      "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+      "and two", "and three", "and four", "and five", "and six", "and seven", "and eight", "and nine", "and ten",
+      // Batch 9: English dinars
+      "one dinar", "two dinars", "three dinars", "four dinars", "five dinars", "six dinars", "seven dinars",
+      "eight dinars", "nine dinars", "ten dinars", "eleven dinars", "twelve dinars", "thirteen dinars",
+      "fourteen dinars", "fifteen dinars", "sixteen dinars", "seventeen dinars", "eighteen dinars",
+      "nineteen dinars", "twenty dinars",
+      // Batch 10: English fils
+      "one hundred fils", "two hundred fils", "three hundred fils", "four hundred fils", "five hundred fils",
+      "six hundred fils", "seven hundred fils", "eight hundred fils", "nine hundred fils",
+      "and one hundred fils", "and two hundred fils", "and three hundred fils", "and four hundred fils",
+      "and five hundred fils", "and six hundred fils", "and seven hundred fils", "and eight hundred fils",
+      "and nine hundred fils",
+    ];
+
+    // spelling made the same so a reply can be matched to the library
+    const voiceKey = text => text.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+      .replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+    const LIBRARY = VOICE_LINES.map((line, i) => ({
+      i, words: voiceKey(line),
+      pause: /[.!؟?]$/.test(line) ? 0.22 : 0.05,          // a short breath after a full sentence
+    })).sort((a, b) => b.words.length - a.words.length);    // longest pieces first
+
+    // "أبشر! ثنين همبرقه دياي. شي ثاني؟" → pieces [9, 52, 41, 13]
+    function toPieces(text) {
+      const words = voiceKey(text);
+      const pieces = [];
+      let pos = 0;
+      while (pos < words.length) {
+        const hit = LIBRARY.find(p => p.words.every((w, k) => words[pos + k] === w));
+        if (hit) { pieces.push(hit); pos += hit.words.length; }
+        else { console.warn("Hala has no recording for:", words[pos]); pos++; }
+      }
+      return pieces;
+    }
+
+    let audioCtx = null;
+    const clips = {};                // line number → decoded sound
+    let playing = [];                // sounds playing now (to stop them)
+    let speakId = 0;
+
+    function unlockAudio() {         // browsers allow sound only after a click
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+    }
+
+    async function loadClip(i) {
+      if (clips[i]) return clips[i];
+      try {
+        const name = String(i + 1).padStart(3, "0");
+        const response = await fetch(`/static/voice/${name}.mp3`);
+        if (!response.ok) return null;
+        unlockAudio();
+        clips[i] = await audioCtx.decodeAudioData(await response.arrayBuffer());
+        return clips[i];
+      } catch (error) {
+        return null;
+      }
+    }
 
     function stopSpeaking() {
       speakId++;
-      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-      if (stopCurrent) { stopCurrent(); stopCurrent = null; }
+      for (const source of playing) { try { source.stop(); } catch (e) {} }
+      playing = [];
     }
 
-    const cleanText = text => text.replace(/[^\p{L}\p{N}\s!؟?،.]/gu, "").trim();   // remove emojis
-    const sentences = text => cleanText(text).split(/(?<=[.!؟?])\s+/).map(s => s.trim()).filter(Boolean);
-
-    // Gets one sentence in Fola's voice. Returns an audio URL, or null if it failed.
-    function fetchVoice(sentence) {
-      if (voiceCache.has(sentence)) return voiceCache.get(sentence);
-      const job = (async () => {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 25000);         // the server retries if Gemini is busy
-        try {
-          const response = await fetch("/voice/speak", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: sentence }),
-            signal: ctrl.signal,
-          });
-          if (!response.ok) throw new Error("AI voice failed");
-          return URL.createObjectURL(await response.blob());
-        } catch (error) {
-          voiceCache.delete(sentence);                               // try again next time
-          return null;
-        } finally {
-          clearTimeout(timer);
-        }
-      })();
-      voiceCache.set(sentence, job);
-      return job;
-    }
-
-    // Plays one audio. Resolves true when it ends, false if it was stopped or failed.
-    function playUrl(url) {
-      return new Promise(resolve => {
-        currentAudio = new Audio(url);
-        stopCurrent = () => resolve(false);
-        currentAudio.onended = () => resolve(true);
-        currentAudio.onerror = () => resolve(false);
-        currentAudio.play().catch(() => resolve(false));
-      });
-    }
-
+    // Hala says something. When she finishes, "then" runs (e.g. start listening again).
     async function speak(text, then) {
+      text = forCustomer(text);                              // "طلبك" → "طلبج" for a woman
       document.getElementById("halaSays").textContent = text;
       stopSpeaking();
+      unlockAudio();
       const myId = speakId;
-      const parts = sentences(text);
-      if (convo) setVoiceState("thinking");
-      const jobs = parts.map(fetchVoice);                           // all start now, together
-      for (let i = 0; i < parts.length; i++) {
-        let url = await jobs[i];
-        if (!url && myId === speakId) url = await fetchVoice(parts[i]);   // one more try
-        if (myId !== speakId) return;                               // user stopped meanwhile
-        if (!url) continue;                                         // still failed: text is on screen
-        if (convo) setVoiceState("speaking");
-        await playUrl(url);
-        if (myId !== speakId) return;
-      }
-      if (then) then();
-    }
+      const pieces = toPieces(text);
+      const sounds = await Promise.all(pieces.map(p => loadClip(p.i)));
+      if (myId !== speakId) return;                         // user stopped meanwhile
+      if (convo) setVoiceState("speaking");
 
-    // Asks the server to prepare Hala's common sentences in the background, once.
-    // After that they are saved on the laptop (tts_cache folder) and play instantly.
-    function warmUpVoice() {
-      const fixed = [...SAY.greet, ...SAY.more, ...SAY.askOrder, ...SAY.notUnderstood, ...SAY.empty,
-                     ...SAY.confirm, ...SAY.change, ...SAY.noThanks, ...SAY.salam, ...SAY.how,
-                     ...SAY.thanks, ...SAY.bye, ...SAY.error, ...SAY.added, ...OFFERS.map(o => o.ask)];
-      const items = MENU.flatMap(m => [1, 2, 3].map(q => itemsText([{ item_id: m.id, qty: q }]) + "."));
-      const phrases = [...new Set([...fixed, ...items].flatMap(sentences))];
-      fetch("/voice/warmup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phrases }),
-      }).catch(() => {});
+      // put the pieces one after another, with tiny gaps, so they sound like one sentence
+      let at = audioCtx.currentTime + 0.05;
+      sounds.forEach((buffer, k) => {
+        if (!buffer) return;                                // missing file: skip it
+        const source = audioCtx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(audioCtx.destination);
+        source.start(at);
+        playing.push(source);
+        at += buffer.duration + pieces[k].pause;
+      });
+      const wait = Math.max(0, at - audioCtx.currentTime) * 1000;
+      setTimeout(() => { if (myId === speakId && then) then(); }, wait);
     }
 
     // ---------- Voice: hearing ----------
@@ -684,18 +870,23 @@
       }
 
       const rec = new SpeechRecognition();
-      rec.lang = "ar-BH";
+      // In English mode, an Arabic speaker would be misheard by the English recognizer, so after
+      // Hala fails to understand once, she listens with the Arabic one again (it still catches English).
+      rec.lang = lang === "en" && !listenArabicNext ? "en-US" : "ar-BH";
+      listenArabicNext = false;
       rec.interimResults = true;
       let done = false;
       let lastText = "";
       let silence = null;
       setVoiceState("listening");
       heard.textContent = "";
+      startPitch();
 
       // called once: when the sentence is final, or after a short silence
       function finish(text) {
         if (done) return;
         done = true;
+        stopPitch();
         clearTimeout(silence);
         try { rec.stop(); } catch (e) {}
         text = (text || "").trim();
@@ -706,6 +897,8 @@
         }
         heard.textContent = "«" + text + "»";
         setVoiceState("thinking");
+        const spoken = guessLang(text);
+        if (spoken !== lang) setLang(spoken);          // customer switched language → Hala follows
         handleVoiceText(text).catch(() => speak(pick(SAY.error), startListening));
       }
 
@@ -723,6 +916,7 @@
       rec.onerror = (event) => {
         if (done) return;
         done = true;
+        stopPitch();
         clearTimeout(silence);
         setVoiceState("idle");
         heard.textContent = event.error === "no-speech"
@@ -736,63 +930,158 @@
     }
 
     // ---------- Hala's personality: Bahraini phrases ----------
+    // Every sentence here is also in VOICE_LINES below, so Fola can say it instantly.
     const pick = list => list[Math.floor(Math.random() * list.length)];   // random phrase
 
-    const SAY = {
-      greet:   ["تفضل، اشبغيت تطلب؟", "هلا والله! اشبغيت تطلب اليوم؟", "حياك الله! تفضل، شنو بخاطرك؟",
-                "هلا هلا! اشبغيت؟"],
-      added:   ["أبشر! ", "تم! ", "من عيوني! ", "حاضر! ", "زين! "],
-      more:    ["بغيت شي ثاني الشيخ؟", "شي ثاني؟", "تآمر على شي ثاني؟", "بغيت شي ثاني؟"],
-      askOrder: ["اشبغيت تطلب؟", "شنو بخاطرك؟", "تفضل، شنو أجيب لك؟"],
-      notUnderstood: ["سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟", "عفواً، شنو قلت؟"],
-      empty:   ["السلة فاضية للحين، شنو تبي تطلب؟", "للحين ما طلبت شي، شنو بخاطرك؟"],
-      confirm: ["أأكد لك الطلب؟", "أثبت الطلب؟", "نمشي عليه؟"],
+    const SAY_AR = {
+      greet:   ["هلا والله! حياكم الله، شنو بخاطركم؟", "تفضلوا، اشبغيتوا تطلبون؟"],
+      added:   ["أبشر! ", "تم! ", "من عيوني! ", "حاضر! "],
+      more:    ["بغيت شي ثاني الشيخ؟", "شي ثاني؟", "تآمر على شي ثاني؟"],
+      askOrder: ["اشبغيت تطلب؟", "شنو بخاطرك؟"],
+      notUnderstood: ["سمحلي ما فهمت عليك، عيدها؟", "ما لقطتها زين، ممكن تعيد؟"],
+      empty:   ["للحين ما طلبت شي، شنو بخاطرك؟"],
+      confirm: ["أثبت الطلب؟", "نمشي عليه؟"],
       change:  ["أوكي، شنو تبي تغير؟", "ولا يهمك، شنو تبي بعد؟"],
-      noThanks: ["ولا يهمك.", "أوكي.", "على راحتك."],
-      removed: ["أوكي! شلت ", "تم! شلت "],
+      noThanks: ["ولا يهمك.", "على راحتك."],
+      removed: ["أوكي، شلت "],
       notInCart: ["هذا مو موجود في طلبك أصلاً."],
       salam:   ["وعليكم السلام! حياك الله."],
-      hi:      ["هلا والله، حياك!", "هلا وغلا!"],
-      how:     ["بخير الحمدلله، الله يسلمك!", "تمام الحمدلله، الله يعافيك!"],
-      thanks:  ["العفو، تامر أمر!", "حاضرين الشيخ!"],
-      bye:     ["تمام! اكتب اسمك ورقمك وعنوانك واضغط أكد الطلب. بالعافية مقدماً!",
-                "حلو! بس عبي بياناتك تحت واضغط أكد. نورتنا!"],
-      error:   ["صار عندي خلل بسيط، جرب مرة ثانية"],
+      hi:      ["هلا والله، حياك!"],
+      how:     ["بخير الحمدلله، الله يسلمك!"],
+      thanks:  ["العفو، تامر أمر!"],
+      bye:     ["تمام! عبي اسمك ورقمك وعنوانك واضغط أكد الطلب. بالعافية مقدماً!"],
+      error:   ["صار عندي خلل بسيط، جرب مرة ثانية."],
     };
+
+    const SAY_EN = {
+      greet:   ["Hi, welcome to Hala! What can I get you?", "Hello! What would you like today?"],
+      added:   ["Sure! ", "Done! ", "Got it! ", "Of course! "],
+      more:    ["Anything else?", "Would you like anything else?"],
+      askOrder: ["What would you like to order?"],
+      notUnderstood: ["Sorry, I didn't catch that, could you say it again?"],
+      empty:   ["You haven't ordered anything yet, what would you like?"],
+      confirm: ["Shall I confirm your order?", "Is that everything?"],
+      change:  ["Okay, what would you like to change?"],
+      noThanks: ["No problem.", "Sure, no worries."],
+      removed: ["Okay, I removed "],
+      notInCart: ["That's not in your order."],
+      salam:   ["Wa alaikum assalam! Welcome."],
+      hi:      ["Hi there, welcome!"],
+      how:     ["I'm great, thank you!"],
+      thanks:  ["You're welcome!"],
+      bye:     ["Great! Please fill in your name, phone and address, then press confirm. Enjoy your meal!"],
+      error:   ["Sorry, something went wrong, please try again."],
+    };
+
+    // small words used to build sentences
+    const WORDS = {
+      ar: { order: "طلبك", total: "المجموع", costs: "سعره", without: "بدون", which: "عن أي شي تسأل؟",
+            have: "عندنا", extras: "والإضافات", and: "و" },
+      en: { order: "Your order is", total: "The total is", costs: "costs", without: "without",
+            which: "Which item would you like the price of?", have: "We have", extras: "and for extras", and: "and" },
+    };
+
+    // ---------- Arabic or English ----------
+    // Hala answers in the language the customer speaks. The 🌐 chip switches by hand.
+    let lang = "ar";
+    let listenArabicNext = false;
+    let SAY = SAY_AR;
+    const W = () => WORDS[lang];
+
+    function setLang(l) {
+      lang = l;
+      SAY = l === "en" ? SAY_EN : SAY_AR;
+      document.getElementById("langBtn").textContent = l === "en" ? "🌐 English" : "🌐 عربي";
+      document.getElementById("genderBtn").classList.toggle("hidden", l === "en");
+    }
+
+    function toggleLang() {
+      setLang(lang === "en" ? "ar" : "en");
+      if (convo) speak(pick(SAY.askOrder), startListening);
+    }
+
+    // more English letters than Arabic ones → the customer is speaking English
+    // English words as the Arabic recognizer writes them ("آي وانت تو برجرز بليز")
+    const EN_IN_ARABIC = ["وانت", "واند", "وونت", "بليز", "ثانك", "ثانكس", "ثانكيو", "ثنكيو", "هاو", "ماتش", "ويذ",
+                          "اند", "آند", "ذات", "ذاتس", "يور", "قيف", "جيف", "اوردر", "أوردر", "ثري", "فايف",
+                          "تشيكن", "شيكن", "برجرز", "بيرجر", "فرايز", "تشيز", "هالو", "هيلو", "نثنق", "ثنق",
+                          "مينيو", "بيبسيز", "اول", "سم", "يو", "هاف", "يس"];
+    const ASK_ENGLISH = ["english", "انجليزي", "انقليزي", "انجلش", "انقلش", "إنجليزي"];
+    const ASK_ARABIC  = ["arabic", "عربي"];
+
+    function guessLang(text) {
+      if (hasWord(text, ASK_ENGLISH)) return "en";            // "تكلمي انجليزي" / "English please"
+      if (hasWord(text, ASK_ARABIC)) return "ar";
+      const latin = (text.match(/[a-z]/gi) || []).length;
+      const arabic = (text.match(/[\u0600-\u06FF]/g) || []).length;
+      if (latin > arabic) return "en";
+      // English heard by the Arabic recognizer: count English words written in Arabic letters
+      const words = wordsOf(text);
+      const markers = words.filter(w => EN_IN_ARABIC.map(norm).includes(w)).length;
+      if (words.length && (markers >= 2 || markers / words.length >= 0.4)) return "en";
+      if (arabic > latin) return "ar";
+      return lang;
+    }
 
     // Hala suggests extras ONCE each, like a real drive-thru
     const OFFERS = [
-      { id: "cheese",  need: [1],    add: 5, ask: "تبي جبن زيادة على الهمبرقه؟", qty: () => qtyOf(1) },
-      { id: "ketchup", need: [3],    add: 6, ask: "تبي كاتشب زيادة وي الجبس؟",   qty: () => 1 },
-      { id: "drink",   need: [1, 2], add: 4, ask: "وتبي بيبسي وياه؟",            qty: () => 1 },
+      { id: "cheese",  need: [1],    add: 5, ask: "تبي جبن زيادة على الهمبرقه؟", askEn: "Would you like extra cheese on your burger?", qty: () => qtyOf(1) },
+      { id: "ketchup", need: [3],    add: 6, ask: "تبي كاتشب زيادة وي الجبس؟",   askEn: "Would you like extra ketchup with your fries?", qty: () => 1 },
+      { id: "drink",   need: [1, 2], add: 4, ask: "وتبي بيبسي وياه؟",            askEn: "Would you like a Pepsi with that?", qty: () => 1 },
     ];
+    const askOf = o => lang === "en" ? o.askEn : o.ask;
 
-    const NUM_AR = { 1: "واحد", 2: "ثنين", 3: "ثلاث", 4: "أربع", 5: "خمس",
-                     6: "ست", 7: "سبع", 8: "ثمان", 9: "تسع", 10: "عشر" };
+    const NUM_AR = { 2: "ثنين", 3: "ثلاث", 4: "أربع", 5: "خمس", 6: "ست", 7: "سبع", 8: "ثمان", 9: "تسع", 10: "عشر" };
+    const DINARS = ["", "دينار", "دينارين", "ثلاث دنانير", "أربع دنانير", "خمس دنانير", "ست دنانير", "سبع دنانير",
+                    "ثمان دنانير", "تسع دنانير", "عشر دنانير", "إحدعش دينار", "اثنعش دينار", "ثلاثطعش دينار",
+                    "أربعطعش دينار", "خمسطعش دينار", "سطعش دينار", "سبعطعش دينار", "ثمنطعش دينار",
+                    "تسعطعش دينار", "عشرين دينار"];
+    const FILS = ["", "مية فلس", "ميتين فلس", "ثلاث مية فلس", "أربع مية فلس", "خمس مية فلس",
+                  "ست مية فلس", "سبع مية فلس", "ثمان مية فلس", "تسع مية فلس"];
 
-    // [{item_id, qty}] → "ثنين همبرقه دياي و بيبسي"
+    const NUM_EN = { 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten" };
+    const PLURAL_EN = { 1: "Chicken Burgers", 2: "Chicken Shawarmas", 4: "Pepsis" };
+    const DINARS_EN = ["", "one dinar", "two dinars", "three dinars", "four dinars", "five dinars", "six dinars",
+                       "seven dinars", "eight dinars", "nine dinars", "ten dinars", "eleven dinars", "twelve dinars",
+                       "thirteen dinars", "fourteen dinars", "fifteen dinars", "sixteen dinars", "seventeen dinars",
+                       "eighteen dinars", "nineteen dinars", "twenty dinars"];
+    const FILS_EN = ["", "one hundred fils", "two hundred fils", "three hundred fils", "four hundred fils",
+                     "five hundred fils", "six hundred fils", "seven hundred fils", "eight hundred fils", "nine hundred fils"];
+    const itemName = item => lang === "en" ? item.name_en : item.name_ar;
+
+    // [{item_id, qty}] → "ثنين همبرقه دياي و بيبسي" / "two Chicken Burgers and Pepsi"
     function itemsText(lines) {
       return lines.map(l => {
         const item = MENU.find(m => m.id === l.item_id);
+        if (lang === "en") {
+          return l.qty > 1 ? (NUM_EN[l.qty] || l.qty) + " " + (PLURAL_EN[item.id] || item.name_en) : item.name_en;
+        }
         return (l.qty > 1 ? (NUM_AR[l.qty] || l.qty) + " " : "") + item.name_ar;
-      }).join(" و ");
+      }).join(" " + W().and + " ");
     }
 
-    // 1.900 → "1 دينار و 900 فلس", 0.500 → "500 فلس", 4.000 → "4 دينار"
+    // 1.900 → "دينار و تسع مية فلس", 0.500 → "خمس مية فلس", 4.000 → "أربع دنانير"
     function moneyText(total) {
       const dinars = Math.floor(total + 0.0001);
-      const fils = Math.round((total - dinars) * 1000);
-      if (dinars === 0) return fils + " فلس";
-      if (fils === 0) return dinars + " دينار";
-      return dinars + " دينار و " + fils + " فلس";
+      const fils = Math.round((total - dinars) * 10);          // in hundreds of fils
+      if (lang === "en") {
+        const de = DINARS_EN[dinars] || dinars + " dinars";
+        if (dinars === 0) return FILS_EN[fils] || "free";
+        return fils === 0 ? de : de + " and " + FILS_EN[fils];
+      }
+      const d = DINARS[dinars] || dinars + " دينار";
+      if (dinars === 0) return FILS[fils] || "ببلاش";
+      if (fils === 0) return d;
+      return d + " و " + FILS[fils];
     }
 
-    // "عندنا همبرقه دياي، شاورما دياي ... والإضافات: جبن إضافي و كاتشب إضافي."
+    // "عندنا همبرقه دياي و شاورما دياي و جبس و بيبسي. والإضافات جبن إضافي و كاتشب إضافي."
     function menuText() {
-      const mains = MENU.filter(m => m.category !== "Extras").map(m => m.name_ar);
-      const extras = MENU.filter(m => m.category === "Extras").map(m => m.name_ar);
-      let text = "عندنا " + mains.join("، ") + ".";
-      if (extras.length) text += " والإضافات: " + extras.join(" و ") + ".";
+      const mains = MENU.filter(m => m.category !== "Extras").map(itemName);
+      const extras = MENU.filter(m => m.category === "Extras").map(itemName);
+      const and = " " + W().and + " ";
+      let text = W().have + " " + mains.join(and) + ".";
+      if (extras.length) text += " " + W().extras + " " + extras.join(and) + ".";
       return text;
     }
 
@@ -817,10 +1106,10 @@
 
     // ---------- Understanding words ----------
     const FINISH_WORDS = ["بس", "خلاص", "كذا", "يكفي", "done", "nothing", "that's"];   // "that's all"
-    const YES_WORDS    = ["اي", "ايه", "ايوه", "نعم", "اكيد", "اكد", "تمام", "زين", "يلا", "اوكي",
+    const YES_WORDS    = ["اي", "ايه", "ايوه", "نعم", "اكيد", "اكد", "تمام", "زين", "يلا", "اوكي", "yep", "please", "confirm", "correct",
                           "عطني", "حط", "زيد", "yes", "yeah", "ok", "okay", "sure"];
     const REMOVE_WORDS = ["شيل", "شيلي", "الغي", "الغ", "بدون", "بلاش", "remove", "cancel", "without"];
-    const PRICE_WORDS  = ["كم", "بكم", "سعر", "السعر", "price", "much"];
+    const PRICE_WORDS  = ["كم", "بكم", "سعر", "السعر", "price", "much", "cost", "costs"];
     const MENU_WORDS   = ["منيو", "المنيو", "menu", "عندكم", "شعندكم"];
 
     // makes Arabic spelling the same: أ/إ/آ → ا, ة → ه, ى → ي
@@ -858,6 +1147,12 @@
     }
 
     function startConversation() {
+      unlockAudio();
+      openMic();
+      pitches = [];
+      customer_locked = false;
+      setCustomer(null);
+      setLang("ar");
       convo = true;
       stage = "order";
       pendingOffer = null;
@@ -884,7 +1179,7 @@
         return;
       }
       stage = "confirm";
-      speak(prefix + "طلبك " + itemsText(cart) + ". المجموع " + moneyText(cartTotal()) + ". " + pick(SAY.confirm),
+      speak(prefix + W().order + " " + itemsText(cart) + ". " + W().total + " " + moneyText(cartTotal()) + ". " + pick(SAY.confirm),
             startListening);
     }
 
@@ -908,7 +1203,7 @@
         if (offer) {
           pendingOffer = offer;
           stage = "offer";
-          speak(text + ". " + offer.ask, startListening);
+          speak(text + ". " + askOf(offer), startListening);
           return;
         }
         speak(text + ". " + pick(SAY.more), startListening);
@@ -976,8 +1271,8 @@
 
         let msg = "";
         if (toAdd.length) msg += pick(SAY.added) + itemsText(toAdd);
-        if (removed.length) msg += (msg ? "، و" : "") + pick(SAY.removed) + itemsText(removed);
-        else if (toAdd.length && toRemove.length) msg += " بدون " + itemsText(toRemove);
+        if (removed.length) msg += (msg ? ". " : "") + pick(SAY.removed) + itemsText(removed);
+        else if (toAdd.length && toRemove.length) msg += " " + W().without + " " + itemsText(toRemove);
         else if (toRemove.length) msg += pick(SAY.notInCart);
         if (!msg) { respond(pick(SAY.notUnderstood), false); return; }
         respond(msg, toAdd.length > 0 || removed.length > 0);
@@ -990,11 +1285,11 @@
         if (items && items.length) {
           const prices = items.map(l => {
             const item = MENU.find(m => m.id === l.item_id);
-            return item.name_ar + " بـ " + moneyText(item.price);
+            return itemName(item) + " " + W().costs + " " + moneyText(item.price);
           });
-          respond(prices.join("، و ") + ". " + pick(SAY.askOrder), false);
+          respond(prices.join(". ") + ". " + pick(SAY.askOrder), false);
         } else {
-          respond("عن أي شي تسأل؟ " + menuText(), false);
+          respond(W().which + " " + menuText(), false);
         }
         return;
       }
@@ -1022,7 +1317,10 @@
       }
       if (items.length) respond(prefix + pick(SAY.added) + itemsText(items), true);
       else if (chat) respond(prefix + pick(SAY.askOrder), false);
-      else respond(pick(SAY.notUnderstood), false);
+      else {
+        if (lang === "en") listenArabicNext = true;          // maybe they switched back to Arabic
+        respond(pick(SAY.notUnderstood), false);
+      }
     }
 
     // Asks the backend which items are in the sentence (does NOT add them).
