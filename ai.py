@@ -73,7 +73,13 @@ def cache_path(text):
     return os.path.join(CACHE_DIR, name + ".wav")
 
 
-def make_speech(text, voice=None):
+last_live = 0.0                                   # when a customer last needed Hala's voice
+
+
+def make_speech(text, voice=None, live=True):
+    global last_live
+    if live:
+        last_live = time.time()                   # the warm-up waits while customers talk
     if text in speech_cache:
         return speech_cache[text]
     path = cache_path(text)
@@ -82,6 +88,24 @@ def make_speech(text, voice=None):
             speech_cache[text] = f.read()
         return speech_cache[text]
 
+    # Gemini can be busy (503) or say "too many requests" (429): wait a bit and try again
+    for attempt in range(3):
+        try:
+            wav = generate_voice(text)
+            break
+        except Exception as e:
+            print(f"Fola attempt {attempt + 1} failed:", e)
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
+
+    speech_cache[text] = wav
+    with open(path, "wb") as f:                   # keep it for next time
+        f.write(wav)
+    return wav
+
+
+def generate_voice(text):
     response = tts_client.models.generate_content(
         model=TTS_MODEL,
         contents="## Transcript:\n" + text,       # same format AI Studio sends
@@ -95,9 +119,7 @@ def make_speech(text, voice=None):
             ),
         ),
     )
-
-    # collect the audio pieces
-    audio = bytearray()
+    audio = bytearray()                           # collect the audio pieces
     mime_type = "audio/L16;rate=24000"
     for part in response.candidates[0].content.parts:
         if part.inline_data and part.inline_data.data:
@@ -105,34 +127,33 @@ def make_speech(text, voice=None):
             mime_type = part.inline_data.mime_type or mime_type
     if not audio:
         raise RuntimeError("No audio returned")
-
-    wav = bytes(audio) if "wav" in mime_type else to_wav(bytes(audio), mime_type)
-    speech_cache[text] = wav
-    with open(path, "wb") as f:                   # keep it for next time
-        f.write(wav)
-    return wav
+    return bytes(audio) if "wav" in mime_type else to_wav(bytes(audio), mime_type)
 
 
 # ---------- Warm-up: prepare common sentences in the background ----------
 warming = threading.Lock()
 
 def warm_up(phrases):
-    """Makes the audio for sentences that are not saved yet, slowly, in the background,
-    so the free API limit is not hit. Only one warm-up runs at a time."""
+    """Makes the audio for sentences that are not saved yet, slowly, in the background.
+    It never competes with a real customer: it pauses while someone is talking to Hala,
+    and goes slowly so the free Gemini limit is left for live replies."""
     todo = [p for p in phrases if p not in speech_cache and not os.path.exists(cache_path(p))]
     if not todo or not warming.acquire(blocking=False):
         return len(todo)
 
     def run():
         try:
+            time.sleep(20)                               # let the page and greeting go first
             for i, phrase in enumerate(todo):
+                while time.time() - last_live < 15:      # a customer is talking → wait
+                    time.sleep(1)
                 try:
-                    make_speech(phrase)
+                    make_speech(phrase, live=False)
                     print(f"Voice warm-up {i + 1}/{len(todo)}: {phrase}")
-                    time.sleep(3)                 # gentle on the free limit
+                    time.sleep(8)                        # slow: about 7 per minute
                 except Exception as e:
-                    print("Voice warm-up paused:", e)
-                    time.sleep(30)
+                    print("Voice warm-up paused for 1 minute:", e)
+                    time.sleep(60)
         finally:
             warming.release()
 
