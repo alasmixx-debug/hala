@@ -10,15 +10,19 @@ from google.genai import types
 
 load_dotenv()   # reads the settings from .env
 
+API_KEY = os.getenv("GEMINI_API_KEY")   # optional: Hala works without it (keywords + recorded voice)
+
 client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY"),
+    api_key=API_KEY,
     http_options=types.HttpOptions(timeout=15000),   # give up after 15 seconds
-)
+) if API_KEY else None
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
 
 # ---------- Understanding the order (used only when keywords fail) ----------
 def understand_order(text, menu):
+    if client is None:
+        raise RuntimeError("No GEMINI_API_KEY: AI fallback is off")
     menu_lines = "\n".join(
         f'{m["id"]}: {m["name_ar"]} / {m["name_en"]} ({m["price"]:.3f} BD)' for m in menu
     )
@@ -58,9 +62,9 @@ Reply ONLY with JSON in this exact shape:
 
 # ---------- Hala's voice: the same settings as Google AI Studio ----------
 tts_client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY"),
+    api_key=API_KEY,
     http_options=types.HttpOptions(api_version="v1beta", timeout=15000),
-)
+) if API_KEY else None
 TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 HALA_VOICE = os.getenv("HALA_VOICE", "Fola")      # the voice from AI Studio
 speech_cache = {}                                 # sentence already said → instant
@@ -106,6 +110,8 @@ def make_speech(text, voice=None, live=True):
 
 
 def generate_voice(text):
+    if tts_client is None:
+        raise RuntimeError("No GEMINI_API_KEY: live voice is off")
     response = tts_client.models.generate_content(
         model=TTS_MODEL,
         contents="## Transcript:\n" + text,       # same format AI Studio sends
@@ -137,6 +143,8 @@ def warm_up(phrases):
     """Makes the audio for sentences that are not saved yet, slowly, in the background.
     It never competes with a real customer: it pauses while someone is talking to Hala,
     and goes slowly so the free Gemini limit is left for live replies."""
+    if tts_client is None:
+        return 0
     todo = [p for p in phrases if p not in speech_cache and not os.path.exists(cache_path(p))]
     if not todo or not warming.acquire(blocking=False):
         return len(todo)
