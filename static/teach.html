@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teach Hala</title>
+  <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Readex+Pro:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --red: #d7182a; --red-deep: #a80f1f; --saffron: #f5b400; --date: #3b1f14; --milk: #fff6ea;
+            --ink: #2a1a12; --muted: #8a7466; --mint: #2f8f5b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fff; color: var(--ink); font-family: "Readex Pro", system-ui, sans-serif; }
+    button { font-family: inherit; cursor: pointer; border: 0; }
+    button:focus-visible { outline: 3px solid var(--saffron); outline-offset: 2px; }
+    header { background: var(--red); color: #fff; padding: 18px 20px; }
+    header h1 { font-family: "Lalezar", sans-serif; font-weight: 400; font-size: 32px; margin: 0; }
+    header p { margin: 4px 0 0; opacity: .88; max-width: 60ch; line-height: 1.5; }
+    main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+    h2 { font-family: "Lalezar", sans-serif; font-weight: 400; font-size: 24px; margin: 26px 0 10px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .tile { background: var(--milk); border-radius: 18px; padding: 14px 16px; }
+    .tile b { display: block; font-family: "Lalezar", sans-serif; font-weight: 400; font-size: 34px; line-height: 1.1; }
+    .tile span { color: var(--muted); font-size: 14px; }
+
+    .sentence { background: var(--milk); border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; }
+    .sentence.fixed { background: #eaf6ef; }
+    .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    .fixed .meta .state { color: var(--mint); font-weight: 700; }
+    .words { display: flex; flex-wrap: wrap; gap: 6px; direction: rtl; justify-content: flex-start; }
+    .word { background: #fff; border: 2px dashed #e5d5c3; border-radius: 999px; padding: 6px 12px; font-size: 17px; color: var(--ink); }
+    .word:hover { border-color: var(--red); }
+    .word.taught { border: 2px solid var(--mint); background: #fff; }
+    .word.open { border: 2px solid var(--red); background: #fdecee; }
+    .picker { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .picker span { color: var(--muted); font-size: 14px; margin-inline-end: 4px; }
+    .pick { background: var(--date); color: #fff; border-radius: 999px; padding: 7px 12px; font-size: 14px; }
+    .pick.cancel { background: none; color: var(--muted); text-decoration: underline; }
+
+    .learned { display: flex; flex-wrap: wrap; gap: 8px; }
+    .lw { background: var(--milk); border-radius: 999px; padding: 6px 6px 6px 12px; display: flex; gap: 8px; align-items: center; }
+    .lw b { font-weight: 700; }
+    .lw button { background: #fff; color: var(--muted); width: 26px; height: 26px; border-radius: 50%; }
+    .empty { color: var(--muted); }
+    .note { color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 70ch; }
+    #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--date); color: #fff;
+             padding: 10px 16px; border-radius: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    #toast.on { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Teach Hala</h1>
+    <p>These are sentences Hala didn't understand. Tap a word, then choose the menu item it means.
+       From that moment Hala understands it, in every order.</p>
+  </header>
+  <main>
+    <div class="tiles">
+      <div class="tile"><b id="missed">0</b><span>sentences Hala missed</span></div>
+      <div class="tile"><b id="fixed">0</b><span>understood now, after teaching</span></div>
+      <div class="tile"><b id="taughtCount">0</b><span>words taught</span></div>
+    </div>
+
+    <h2>Sentences Hala didn't understand</h2>
+    <div id="list"><p class="empty">Loading…</p></div>
+
+    <h2>Words Hala learned</h2>
+    <div class="learned" id="learned"></div>
+
+    <p class="note">Only teach words that clearly mean a menu item (like "تشكن" → Chicken Burger). Leave out small words
+      like "ابي" or "عطني". If you teach a word by mistake, press ✕ next to it to make Hala forget it.</p>
+  </main>
+  <div id="toast" role="status"></div>
+
+  <script>
+    const EMOJI = { 1: "🍔", 2: "🌯", 3: "🍟", 4: "🥤", 5: "🧀", 6: "🍅" };
+    let data = null;
+    let open = null;              // "sentenceIndex:wordIndex" of the word being taught
+
+    function toast(text) {
+      const t = document.getElementById("toast");
+      t.textContent = text;
+      t.classList.add("on");
+      setTimeout(() => t.classList.remove("on"), 2200);
+    }
+
+    async function load() {
+      data = await (await fetch("/teach/data")).json();
+      render();
+    }
+
+    function itemName(id) {
+      const m = data.menu.find(x => x.id === id);
+      return m ? (EMOJI[id] || "") + " " + m.name_ar : "?";
+    }
+
+    function render() {
+      const taught = Object.fromEntries(data.learned.map(w => [w.word, w.item_id]));
+      document.getElementById("missed").textContent = data.missed.length;
+      document.getElementById("fixed").textContent = data.fixed;
+      document.getElementById("taughtCount").textContent = data.learned.length;
+
+      document.getElementById("list").innerHTML = data.missed.length ? data.missed.map((s, si) => {
+        const words = s.words.map((w, wi) => {
+          const key = si + ":" + wi;
+          const cls = taught[w] ? "taught" : key === open ? "open" : "";
+          const label = taught[w] ? w + " = " + itemName(taught[w]) : w;
+          return `<button class="word ${cls}" onclick="pickWord('${key}')">${label}</button>`;
+        }).join("");
+        const [osi, owi] = open ? open.split(":").map(Number) : [-1, -1];
+        const picker = osi === si ? `<div class="picker"><span>«${s.words[owi]}» means:</span>
+            ${data.menu.map(m => `<button class="pick" onclick="teach(${si}, ${owi}, ${m.id})">${EMOJI[m.id] || ""} ${m.name_ar}</button>`).join("")}
+            <button class="pick cancel" onclick="pickWord(null)">cancel</button></div>` : "";
+        return `<div class="sentence ${s.now_understood ? "fixed" : ""}">
+                  <div class="meta"><span>heard ${s.times}×</span><span class="state">${s.now_understood ? "✓ understood now" : "not understood yet"}</span></div>
+                  <div class="words">${words}</div>${picker}</div>`;
+      }).join("") : `<p class="empty">Nothing yet. Every sentence Hala doesn't understand during testing shows up here.</p>`;
+
+      document.getElementById("learned").innerHTML = data.learned.length ? data.learned.map(w =>
+        `<span class="lw"><b>${w.word}</b> → ${itemName(w.item_id)}
+           <button onclick="forget(${w.id}, '${w.word}')" aria-label="Forget ${w.word}">✕</button></span>`).join("")
+        : `<span class="empty">No words taught yet.</span>`;
+    }
+
+    function pickWord(key) {
+      open = open === key ? null : key;
+      render();
+    }
+
+    async function teach(si, wi, itemId) {
+      const word = data.missed[si].words[wi];
+      const r = await fetch("/teach", { method: "POST", headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ word, item_id: itemId }) });
+      if (!r.ok) { toast("Couldn't save that word. Teach one word at a time."); return; }
+      open = null;
+      await load();
+      toast(`Hala learned: «${word}» = ${itemName(itemId)}`);
+    }
+
+    async function forget(id, word) {
+      await fetch("/teach/" + id, { method: "DELETE" });
+      await load();
+      toast(`Hala forgot «${word}»`);
+    }
+
+    load();
+  </script>
+</body>
+</html>

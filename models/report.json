@@ -1,0 +1,337 @@
+{
+ "threshold": 0.55,
+ "item_data": {
+  "train_words": 1067,
+  "test_words": 335
+ },
+ "item_word_models": {
+  "Keywords (rules)": {
+   "accuracy": 0.46865671641791046,
+   "macro_f1": 0.3270129818464942
+  },
+  "Naive Bayes": {
+   "accuracy": 0.9582089552238806,
+   "macro_f1": 0.9578388911301235,
+   "train_seconds": 0.016
+  },
+  "Logistic Regression": {
+   "accuracy": 0.9850746268656716,
+   "macro_f1": 0.9863058266784975,
+   "train_seconds": 0.117
+  },
+  "Linear SVM": {
+   "accuracy": 0.9582089552238806,
+   "macro_f1": 0.9558882876465917,
+   "train_seconds": 0.056
+  }
+ },
+ "item_confusion": {
+  "labels": [
+   "none",
+   "burger",
+   "shawarma",
+   "chips",
+   "pepsi",
+   "cheese",
+   "ketchup"
+  ],
+  "matrix": [
+   [
+    118,
+    0,
+    0,
+    1,
+    1,
+    0,
+    0
+   ],
+   [
+    0,
+    47,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    40,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    2,
+    0,
+    0,
+    44,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    1,
+    27,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    22,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    32
+   ]
+  ]
+ },
+ "item_per_class": {
+  "none": {
+   "precision": 0.9833333333333333,
+   "recall": 0.9833333333333333,
+   "f1": 0.9833333333333333,
+   "support": 120
+  },
+  "burger": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "support": 47
+  },
+  "shawarma": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "support": 40
+  },
+  "chips": {
+   "precision": 0.9565217391304348,
+   "recall": 0.9565217391304348,
+   "f1": 0.9565217391304348,
+   "support": 46
+  },
+  "pepsi": {
+   "precision": 0.9642857142857143,
+   "recall": 0.9642857142857143,
+   "f1": 0.9642857142857143,
+   "support": 28
+  },
+  "cheese": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "support": 22
+  },
+  "ketchup": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "support": 32
+  }
+ },
+ "model_ms_per_word": 0.411,
+ "sentence_methods": {
+  "unseen_spellings": {
+   "size": 600,
+   "Keywords only": {
+    "exact_match": 0.11333333333333333,
+    "item_precision": 1.0,
+    "item_recall": 0.1686746987951807,
+    "item_f1": 0.288659793814433
+   },
+   "Model only": {
+    "exact_match": 0.95,
+    "item_precision": 0.9958762886597938,
+    "item_recall": 0.9698795180722891,
+    "item_f1": 0.982706002034588
+   },
+   "Keywords + model (Hala)": {
+    "exact_match": 0.95,
+    "item_precision": 0.9958762886597938,
+    "item_recall": 0.9698795180722891,
+    "item_f1": 0.982706002034588
+   }
+  },
+  "clean_spellings": {
+   "size": 300,
+   "Keywords only": {
+    "exact_match": 0.7033333333333334,
+    "item_precision": 1.0,
+    "item_recall": 0.797938144329897,
+    "item_f1": 0.8876146788990826
+   },
+   "Model only": {
+    "exact_match": 1.0,
+    "item_precision": 1.0,
+    "item_recall": 1.0,
+    "item_f1": 1.0
+   },
+   "Keywords + model (Hala)": {
+    "exact_match": 1.0,
+    "item_precision": 1.0,
+    "item_recall": 1.0,
+    "item_f1": 1.0
+   }
+  },
+  "realistic": {
+   "size": 33,
+   "Keywords only": {
+    "exact_match": 0.9393939393939394,
+    "item_precision": 1.0,
+    "item_recall": 0.9574468085106383,
+    "item_f1": 0.9782608695652174
+   },
+   "Model only": {
+    "exact_match": 1.0,
+    "item_precision": 1.0,
+    "item_recall": 1.0,
+    "item_f1": 1.0
+   },
+   "Keywords + model (Hala)": {
+    "exact_match": 1.0,
+    "item_precision": 1.0,
+    "item_recall": 1.0,
+    "item_f1": 1.0
+   }
+  }
+ },
+ "non_order_test_size": 500,
+ "false_item_rate_on_non_orders": {
+  "Keywords only": 0.0,
+  "Model only": 0.0,
+  "Keywords + model (Hala)": 0.0
+ },
+ "intent_models": {
+  "Rules (word lists)": {
+   "accuracy": 0.5725,
+   "macro_f1": 0.6106308340885556
+  },
+  "Naive Bayes": {
+   "accuracy": 0.7275,
+   "macro_f1": 0.7189004549347415
+  },
+  "Logistic Regression": {
+   "accuracy": 0.79,
+   "macro_f1": 0.7798058157256582
+  },
+  "Linear SVM": {
+   "accuracy": 0.795,
+   "macro_f1": 0.782965650333949
+  }
+ },
+ "intent_data": {
+  "train": 2400,
+  "test": 800
+ },
+ "intent_confusion": {
+  "labels": [
+   "order",
+   "finish",
+   "yes",
+   "no",
+   "remove",
+   "price",
+   "menu",
+   "greet"
+  ],
+  "matrix": [
+   [
+    100,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    7,
+    81,
+    7,
+    4,
+    1,
+    0,
+    0,
+    0
+   ],
+   [
+    2,
+    2,
+    89,
+    6,
+    1,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    11,
+    11,
+    67,
+    11,
+    0,
+    0,
+    0
+   ],
+   [
+    7,
+    0,
+    4,
+    0,
+    88,
+    0,
+    1,
+    0
+   ],
+   [
+    1,
+    0,
+    1,
+    0,
+    3,
+    95,
+    0,
+    0
+   ],
+   [
+    1,
+    0,
+    1,
+    0,
+    1,
+    11,
+    71,
+    15
+   ],
+   [
+    8,
+    1,
+    10,
+    15,
+    12,
+    0,
+    13,
+    41
+   ]
+  ]
+ },
+ "trained_at": "2026-12-14 22:40"
+}

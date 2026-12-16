@@ -30,6 +30,22 @@ def create_tables():
                 qty INTEGER NOT NULL,
                 price REAL NOT NULL);
 
+            CREATE TABLE IF NOT EXISTS pitch_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hz REAL NOT NULL,
+                samples INTEGER NOT NULL,
+                guess TEXT NOT NULL,
+                final TEXT NOT NULL,
+                corrected INTEGER NOT NULL,
+                lang TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+            CREATE TABLE IF NOT EXISTS learned_words (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                word TEXT NOT NULL UNIQUE,
+                item_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
             CREATE TABLE IF NOT EXISTS voice_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 heard TEXT NOT NULL,

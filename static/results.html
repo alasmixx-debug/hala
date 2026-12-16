@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hala test results</title>
+  <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Readex+Pro:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --red: #d7182a; --saffron: #f5b400; --date: #3b1f14; --milk: #fff6ea; --ink: #2a1a12; --muted: #8a7466;
+            --man: #2f6fb3; --woman: #d7182a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fff; color: var(--ink); font-family: "Readex Pro", system-ui, sans-serif; }
+    header { background: var(--red); color: #fff; padding: 18px 20px; }
+    header h1 { font-family: "Lalezar", sans-serif; font-weight: 400; font-size: 32px; margin: 0; }
+    header p { margin: 4px 0 0; opacity: .85; }
+    main { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
+    h2 { font-family: "Lalezar", sans-serif; font-weight: 400; font-size: 24px; margin: 26px 0 10px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .tile { background: var(--milk); border-radius: 18px; padding: 14px 16px; }
+    .tile b { display: block; font-family: "Lalezar", sans-serif; font-weight: 400; font-size: 34px; line-height: 1.1; }
+    .tile span { color: var(--muted); font-size: 14px; }
+    .chart { background: var(--milk); border-radius: 18px; padding: 14px 16px; }
+    svg { width: 100%; height: auto; display: block; }
+    .legend { display: flex; gap: 16px; font-size: 14px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 6px; vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: start; padding: 8px 6px; border-bottom: 1px solid #f0e4d6; }
+    th { color: var(--muted); font-weight: 500; }
+    .note { color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 70ch; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Hala test results</h1>
+    <p>Updates by itself every 5 seconds while people test.</p>
+  </header>
+  <main>
+    <h2>Man or woman detection</h2>
+    <div class="tiles">
+      <div class="tile"><b id="tests">0</b><span>conversations measured</span></div>
+      <div class="tile"><b id="accuracy">–</b><span>Hala guessed right</span></div>
+      <div class="tile"><b id="split">–</b><span>men / women</span></div>
+      <div class="tile"><b id="best">–</b><span>best threshold (accuracy)</span></div>
+    </div>
+    <h2>Voice pitch of every tester</h2>
+    <div class="chart">
+      <svg id="chart" viewBox="0 0 800 150" role="img" aria-label="Voice pitch of each tester"></svg>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--man)"></i>man</span>
+        <span><i class="dot" style="background:var(--woman)"></i>woman</span>
+        <span>hollow = Hala guessed wrong</span>
+        <span>dashed line = threshold used now (165 Hz)</span>
+        <span>yellow line = best threshold from the data</span>
+      </div>
+    </div>
+    <h2>Understanding orders</h2>
+    <div class="chart">
+      <table>
+        <thead><tr><th>How Hala understood</th><th>Sentences</th><th>Share</th><th>Average time</th></tr></thead>
+        <tbody id="sources"></tbody>
+      </table>
+    </div>
+    <p class="note">How to use: when testing, ask each person to tap the 👨/👩 chip in Hala's panel if she guessed wrong,
+      then press "Done, close". Each conversation is saved with the measured pitch, Hala's guess and the correct answer.</p>
+  </main>
+  <script>
+    const NAMES = { keywords: "Keywords (instant)", ai: "Gemini AI (fallback)", none: "Not understood" };
+    const x = hz => 40 + (Math.min(300, Math.max(80, hz)) - 80) / 220 * 720;   // 80–300 Hz → 40–760 px
+
+    async function refresh() {
+      const data = await (await fetch("/voice/stats")).json();
+      const g = data.gender;
+      document.getElementById("tests").textContent = g.tests;
+      document.getElementById("accuracy").textContent = g.accuracy === null ? "–" : g.accuracy + "%";
+      document.getElementById("split").textContent = g.men + " / " + g.women;
+      document.getElementById("best").textContent = g.best.accuracy === null ? "–" : g.best.threshold + " Hz (" + g.best.accuracy + "%)";
+
+      let svg = `<line x1="40" y1="100" x2="760" y2="100" stroke="#d8c6b3"/>`;
+      for (let hz = 100; hz <= 300; hz += 50) {
+        svg += `<line x1="${x(hz)}" y1="100" x2="${x(hz)}" y2="106" stroke="#b9a593"/>
+                <text x="${x(hz)}" y="124" text-anchor="middle" font-size="13" fill="#8a7466">${hz} Hz</text>`;
+      }
+      svg += `<line x1="${x(165)}" y1="20" x2="${x(165)}" y2="100" stroke="#3b1f14" stroke-dasharray="4 4"/>`;
+      if (g.best.accuracy !== null) svg += `<line x1="${x(g.best.threshold)}" y1="20" x2="${x(g.best.threshold)}" y2="100" stroke="#f5b400" stroke-width="3"/>`;
+      data.pitch.forEach((r, i) => {
+        const color = r.final === "f" ? "#d7182a" : "#2f6fb3";
+        const right = r.guess === r.final;
+        const y = 88 - (i % 6) * 12;                       // small vertical spread so dots don't hide each other
+        svg += `<circle cx="${x(r.hz)}" cy="${y}" r="6" fill="${right ? color : "#fff"}" stroke="${color}" stroke-width="2.5">
+                  <title>${Math.round(r.hz)} Hz, ${r.final === "f" ? "woman" : "man"}${right ? "" : " (Hala guessed wrong)"}</title></circle>`;
+      });
+      document.getElementById("chart").innerHTML = svg;
+
+      const u = data.understanding;
+      document.getElementById("sources").innerHTML = Object.entries(u.by_source).map(([k, v]) =>
+        `<tr><td>${NAMES[k] || k}</td><td>${v.count}</td><td>${Math.round(100 * v.count / u.sentences)}%</td><td>${v.avg_ms} ms</td></tr>`
+      ).join("") || `<tr><td colspan="4">No sentences yet.</td></tr>`;
+    }
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

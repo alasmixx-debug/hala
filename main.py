@@ -6,10 +6,12 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from database import create_tables, get_connection
 from ai import understand_order, make_speech, warm_up
-from matcher import match_order
+from matcher import match_order, normalize
+import brain
 
 app = FastAPI()
 create_tables()
+brain.load()
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 MENU = [
@@ -44,6 +46,17 @@ class VoiceText(BaseModel):
 class WarmUp(BaseModel):
     phrases: list[str] = Field(max_length=200)
 
+class PitchLog(BaseModel):
+    hz: float = Field(gt=50, lt=500)            # the customer's median voice pitch
+    samples: int = Field(ge=1)                  # how many pitch measurements
+    guess: str = Field(pattern="^(m|f)$")       # what Hala guessed
+    final: str = Field(pattern="^(m|f)$")       # after the tester corrected the chip (or not)
+    lang: str = Field(pattern="^(ar|en)$")
+
+class TeachWord(BaseModel):
+    word: str = Field(min_length=2, max_length=40)
+    item_id: int
+
 class SpeakText(BaseModel):
     text: str = Field(min_length=1, max_length=300)
     voice: str = "Sulafat"
@@ -71,6 +84,22 @@ def load_order(order_id):
 @app.get("/")
 def home():
     return FileResponse("static/index.html")
+
+@app.get("/sw.js")
+def service_worker():                            # served from the root so it controls the whole app
+    return FileResponse("static/sw.js", media_type="application/javascript")
+
+@app.get("/results")
+def results_page():
+    return FileResponse("static/results.html")
+
+@app.get("/ai")
+def ai_page():
+    return FileResponse("static/ai.html")
+
+@app.get("/teach")
+def teach_page():
+    return FileResponse("static/teach.html")
 
 @app.get("/dashboard")
 def dashboard():
@@ -144,8 +173,9 @@ def update_status(order_id: int, body: StatusUpdate):
 @app.post("/voice/understand")
 def voice_understand(body: VoiceText):
     start = time.time()
-    result = match_order(body.text, MENU)          # 1st: fast keywords
-    source = "keywords"
+    result = match_order(body.text, MENU, learned_words(), tagger=brain.tagger)   # keywords + taught words + trained model
+    source = "model" if result["model_words"] else "keywords"
+    intent, intent_conf = brain.intent(normalize(body.text))
     if not result["items"]:
         try:
             result = understand_order(body.text, MENU)   # 2nd: AI fallback
@@ -168,7 +198,14 @@ def voice_understand(body: VoiceText):
             "INSERT INTO voice_logs (heard, items, source, ms) VALUES (?, ?, ?, ?)",
             (body.text, json.dumps(items), source, ms),
         )
-    return {"heard": body.text, "items": items, "reply": result.get("reply", ""), "source": source}
+    return {"heard": body.text, "items": items, "reply": result.get("reply", ""), "source": source,
+            "intent": intent, "intent_conf": intent_conf, "model_words": result.get("model_words", [])}
+
+
+@app.post("/voice/intent")
+def voice_intent(body: VoiceText):
+    intent, conf = brain.intent(normalize(body.text))
+    return {"intent": intent, "confidence": conf}
 
 
 @app.get("/voice/logs")
@@ -193,3 +230,137 @@ def voice_speak(body: SpeakText):
 def voice_warmup(body: WarmUp):
     phrases = [p for p in body.phrases if 0 < len(p) <= 300]
     return {"to_prepare": warm_up(phrases)}
+
+
+# ---------- Testing: man / woman voice detection ----------
+@app.post("/voice/pitch")
+def save_pitch(body: PitchLog):
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO pitch_logs (hz, samples, guess, final, corrected, lang) VALUES (?, ?, ?, ?, ?, ?)",
+            (body.hz, body.samples, body.guess, body.final, int(body.guess != body.final), body.lang),
+        )
+    return {"saved": True}
+
+
+@app.get("/voice/stats")
+def voice_stats():
+    with get_connection() as conn:
+        pitch = [dict(r) for r in conn.execute("SELECT * FROM pitch_logs ORDER BY id")]
+        voice = [dict(r) for r in conn.execute("SELECT source, ms FROM voice_logs")]
+
+    # gender detection: accuracy now, and the threshold that would have been best
+    correct = sum(1 for r in pitch if r["guess"] == r["final"])
+    best = {"threshold": 165, "accuracy": None}
+    if pitch:
+        scores = []
+        for th in range(100, 251):
+            right = sum(1 for r in pitch if ("f" if r["hz"] > th else "m") == r["final"])
+            scores.append((right, -abs(th - 165), th))
+        right, _, th = max(scores)
+        best = {"threshold": th, "accuracy": round(100 * right / len(pitch), 1)}
+
+    # understanding: keywords vs AI vs not understood, and speed
+    sources = {}
+    for r in voice:
+        s = sources.setdefault(r["source"], {"count": 0, "total_ms": 0})
+        s["count"] += 1
+        s["total_ms"] += r["ms"]
+    for s in sources.values():
+        s["avg_ms"] = round(s.pop("total_ms") / s["count"])
+
+    return {
+        "pitch": pitch,
+        "gender": {
+            "tests": len(pitch),
+            "correct": correct,
+            "accuracy": round(100 * correct / len(pitch), 1) if pitch else None,
+            "men": sum(1 for r in pitch if r["final"] == "m"),
+            "women": sum(1 for r in pitch if r["final"] == "f"),
+            "best": best,
+        },
+        "understanding": {"sentences": len(voice), "by_source": sources},
+    }
+
+
+# ---------- Teach Hala: link words she missed to menu items ----------
+def learned_words():
+    """{word: item_id} for every word taught on the Teach Hala page."""
+    with get_connection() as conn:
+        return {r["word"]: r["item_id"] for r in conn.execute("SELECT word, item_id FROM learned_words")}
+
+
+@app.get("/teach/data")
+def teach_data():
+    learned = learned_words()
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT heard, MAX(created_at) AS last, COUNT(*) AS times FROM voice_logs "
+            "WHERE source = 'none' GROUP BY heard ORDER BY last DESC LIMIT 100"
+        ).fetchall()
+        taught = [dict(r) for r in conn.execute("SELECT * FROM learned_words ORDER BY id DESC")]
+    missed = []
+    for r in rows:
+        now = match_order(r["heard"], MENU, learned)["items"]   # does Hala understand it now?
+        missed.append({"heard": r["heard"], "times": r["times"], "words": normalize(r["heard"]).split(),
+                       "now_understood": bool(now)})
+    return {"menu": MENU, "missed": missed, "learned": taught,
+            "fixed": sum(1 for m in missed if m["now_understood"])}
+
+
+@app.post("/teach")
+def teach(body: TeachWord):
+    if find_item(body.item_id) is None:
+        raise HTTPException(status_code=400, detail="Item not on the menu")
+    word = normalize(body.word).strip()
+    if " " in word or len(word) < 2:
+        raise HTTPException(status_code=400, detail="Teach one word at a time")
+    with get_connection() as conn:
+        conn.execute("INSERT INTO learned_words (word, item_id) VALUES (?, ?) "
+                     "ON CONFLICT(word) DO UPDATE SET item_id = excluded.item_id", (word, body.item_id))
+    brain.retrain_async(learned_words())          # the model learns the new word too
+    return {"word": word, "item_id": body.item_id, "retraining": True}
+
+
+@app.get("/ai/status")
+def ai_status():
+    report = json.load(open("models/report.json", encoding="utf-8"))
+    with get_connection() as conn:
+        pitch = [dict(r) for r in conn.execute("SELECT hz, final FROM pitch_logs")]
+        sources = {r["source"]: r["n"] for r in conn.execute("SELECT source, COUNT(*) AS n FROM voice_logs GROUP BY source")}
+    return {"report": report, "live": brain.status(), "gender": brain.gender_model(pitch),
+            "understood_by": sources, "taught_words": len(learned_words())}
+
+
+@app.post("/ai/try")
+def ai_try(body: VoiceText):
+    start = time.perf_counter()
+    result = match_order(body.text, MENU, learned_words(), tagger=brain.tagger)
+    intent, conf = brain.intent(normalize(body.text))
+    names = {m["id"]: m["name_en"] for m in MENU}
+    return {"items": [{"name": names[i["item_id"]], "qty": i["qty"]} for i in result["items"]],
+            "model_words": result["model_words"], "intent": intent, "confidence": conf,
+            "ms": round((time.perf_counter() - start) * 1000, 2)}
+
+
+@app.post("/ai/retrain")
+def ai_retrain():
+    return brain.retrain_now(learned_words())
+
+
+@app.get("/ai/threshold")
+def ai_threshold():
+    with get_connection() as conn:
+        pitch = [dict(r) for r in conn.execute("SELECT hz, final FROM pitch_logs")]
+    g = brain.gender_model(pitch)
+    return {"threshold_hz": g["threshold_hz"], "learned": g["trained"]}
+
+
+@app.delete("/teach/{word_id}")
+def forget(word_id: int):
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM learned_words WHERE id = ?", (word_id,))
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Word not found")
+    brain.retrain_async(learned_words())
+    return {"deleted": word_id}

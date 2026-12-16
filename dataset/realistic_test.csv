@@ -1,0 +1,34 @@
+text,items,note
+هلا ابي ثنين همبرقر وجبس,1x2;3x1,demo recording
+ابي بيبسي بعد,4x1,demo recording
+ابي ثنين شاورما,2x2,demo recording
+hi I want two burgers and fries,1x2;3x1,demo recording
+ابي همبركر وحده,1x1,ASR wrote ك for ق
+عطني ثلاث شاورمه دياي,2x3,ة written as ه
+ابي واحد برغر وواحد ببسي,1x1;4x1,
+لو سمحت جيبس كبير,3x1,ASR spelling of chips
+ابغى شورما ووحده جبن زيادة,2x1;5x1,
+عطني اربع بيبسيات,4x4,plural
+ابي همبرقرين,1x2,dual form (means two)
+ابي كتشب زياده,6x1,
+بغيت فرايز وكاتشاب,3x1;6x1,
+can I get one shawarma and a pepsi please,2x1;4x1,
+give me 3 burgers with cheese,1x3;5x1,
+I want fries and ketchup,3x1;6x1,
+ابي two shawarma و pepsi,2x2;4x1,code switching
+ممكن هامبرغر دياي وبطاطس,1x1;3x1,
+يبالي خمس شاورمات,2x5,plural
+ابي برقر وتشيز,1x1;5x1,
+عطني ثنين بيبسي وثنين جبس,4x2;3x2,
+ابي همبوركر,1x1,ASR insertion
+ابي شاورمة وحده,2x1,
+عطني بطاطا,3x1,
+ابي بيبسى,4x1,ى ending
+ابي كاتشب,6x1,
+two chips please,3x2,
+one burger,1x1,
+a pepsi and two shawarmas,4x1;2x2,
+ابي هامبرقر,1x1,
+عطني ثلاث شيبس,3x3,
+ابي ببسي ووحده جبنه,4x1;5x1,
+شاورما دياي ثنين,2x2,number after item

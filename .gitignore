@@ -1,6 +1,5 @@
+.env
 .venv/
 __pycache__/
-hala.db
-
-.env
 tts_cache/
+hala.db
